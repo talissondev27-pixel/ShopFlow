@@ -1260,110 +1260,149 @@ export class FlowDriver {
     onLog?: (level: FlowLogLevel, message: string) => void
   ): Promise<void> {
     const remaining = [...files];
+    const cdp = await page.context().newCDPSession(page);
 
-    while (remaining.length > 0) {
-      throwIfAborted(signal);
-      await this.dismissPopups(page, config, onLog, signal);
-      const attachBtn = await this.findFirstVisibleLocator(
-        page,
-        config.workspace.attachButton,
-        config.timeouts.elementMs
-      );
-      if (!attachBtn) {
-        await this.logDomDiagnostics(page, onLog, 'Botão de anexar imagem não encontrado');
-        throw new Error(
-          'Botão de anexar imagem ou input de arquivo não encontrado no Google Flow. Ajuste `workspace.attachButton` / `workspace.fileInput` em flow-selectors.json.'
-        );
+    interface CdpFileChooserEvent {
+      backendNodeId?: number;
+      mode?: 'selectSingle' | 'selectMultiple';
+    }
+
+    let pendingChooserResolver: ((event: CdpFileChooserEvent | null) => void) | null = null;
+    const onFileChooserOpened = (event: CdpFileChooserEvent) => {
+      if (pendingChooserResolver) {
+        const resolve = pendingChooserResolver;
+        pendingChooserResolver = null;
+        resolve(event);
       }
+    };
 
-      const attachDesc = await attachBtn
-        .evaluate((el) => {
-          const node = el as unknown as {
-            tagName?: string;
-            getAttribute?: (name: string) => string | null;
-            textContent?: string | null;
-          };
-          const tag = (node.tagName ?? '').toLowerCase();
-          const aria = node.getAttribute?.('aria-label') ?? '';
-          const txt = (node.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30);
-          return `<${tag}> "${txt || aria}"`;
-        })
-        .catch(() => 'botão');
-      onLog?.('info', `Clicando em anexar referência (${attachDesc})...`);
-
-      const chooserPromise = page
-        .waitForEvent('filechooser', { timeout: 2500 })
-        .catch(() => null);
-
-      await attachBtn.click({ timeout: config.timeouts.elementMs });
-      let chooser = await chooserPromise;
-
-      if (!chooser) {
-        // Check if clicking attachBtn revealed a submenu option (e.g. "Upload" / "Fazer upload").
-        const revealedDirect = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
-        if (revealedDirect) {
-          const supportsMultiple = await revealedDirect
-            .evaluate((el) => Boolean((el as unknown as { multiple?: boolean }).multiple))
-            .catch(() => false);
-          if (supportsMultiple && remaining.length > 1) {
-            await revealedDirect.setInputFiles(remaining.splice(0, remaining.length));
-          } else {
-            const nextFile = remaining.shift();
-            if (nextFile) await revealedDirect.setInputFiles(nextFile);
+    const waitForCdpChooser = (timeoutMs: number): Promise<CdpFileChooserEvent | null> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          if (pendingChooserResolver === done) {
+            pendingChooserResolver = null;
           }
-          await abortableSleep(1400, signal);
+          resolve(null);
+        }, timeoutMs);
+        const done = (event: CdpFileChooserEvent | null) => {
+          clearTimeout(timer);
+          resolve(event);
+        };
+        pendingChooserResolver = done;
+      });
+
+    try {
+      await cdp.send('Page.enable').catch(() => {});
+      // Suppress native OS file dialog completely so uploads happen 100% silently in background.
+      await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
+      cdp.on('Page.fileChooserOpened', onFileChooserOpened);
+
+      while (remaining.length > 0) {
+        throwIfAborted(signal);
+        const attachBtn = await this.findFirstVisibleLocator(
+          page,
+          config.workspace.attachButton,
+          config.timeouts.elementMs
+        );
+        if (!attachBtn) {
+          await this.logDomDiagnostics(page, onLog, 'Botão de anexar imagem não encontrado');
+          throw new Error(
+            'Botão de anexar imagem ou input de arquivo não encontrado no Google Flow. Ajuste `workspace.attachButton` / `workspace.fileInput` em flow-selectors.json.'
+          );
+        }
+
+        const attachDesc = await attachBtn
+          .evaluate((el) => {
+            const node = el as unknown as {
+              tagName?: string;
+              getAttribute?: (name: string) => string | null;
+              textContent?: string | null;
+            };
+            const tag = (node.tagName ?? '').toLowerCase();
+            const aria = node.getAttribute?.('aria-label') ?? '';
+            const txt = (node.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30);
+            return `<${tag}> "${txt || aria}"`;
+          })
+          .catch(() => 'botão');
+        onLog?.('info', `Anexando referência em segundo plano (${attachDesc})...`);
+
+        let chooserPromise = waitForCdpChooser(2500);
+        await attachBtn.click({ timeout: config.timeouts.elementMs });
+        let chooserEvent = await chooserPromise;
+
+        if (!chooserEvent) {
+          const revealedDirect = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
+          if (revealedDirect) {
+            const supportsMultiple = await revealedDirect
+              .evaluate((el) => Boolean((el as unknown as { multiple?: boolean }).multiple))
+              .catch(() => false);
+            if (supportsMultiple && remaining.length > 1) {
+              await revealedDirect.setInputFiles(remaining.splice(0, remaining.length));
+            } else {
+              const nextFile = remaining.shift();
+              if (nextFile) await revealedDirect.setInputFiles(nextFile);
+            }
+            await abortableSleep(1400, signal);
+            continue;
+          }
+
+          const menuOption =
+            config.workspace.uploadMenuOption.length > 0
+              ? await this.findFirstVisibleLocator(page, config.workspace.uploadMenuOption, 2500)
+              : null;
+          if (menuOption) {
+            onLog?.('info', 'Selecionando opção de upload no menu de anexos (sem abrir janela)...');
+            chooserPromise = waitForCdpChooser(Math.min(8000, config.timeouts.elementMs));
+            await menuOption.click({ timeout: 5000 });
+            chooserEvent = await chooserPromise;
+          }
+        }
+
+        if (chooserEvent && typeof chooserEvent.backendNodeId === 'number') {
+          const batch =
+            chooserEvent.mode === 'selectMultiple' && remaining.length > 1
+              ? remaining.splice(0, remaining.length)
+              : [remaining.shift()!];
+
+          await cdp.send('DOM.setFileInputFiles', {
+            backendNodeId: chooserEvent.backendNodeId,
+            files: batch.map((f) => path.resolve(f)),
+          });
+          onLog?.(
+            'success',
+            `Arquivo(s) anexado(s) silenciosamente: ${batch.map((f) => path.basename(f)).join(', ')}.`
+          );
+          await abortableSleep(1600, signal);
           continue;
         }
 
-        const menuOption =
-          config.workspace.uploadMenuOption.length > 0
-            ? await this.findFirstVisibleLocator(page, config.workspace.uploadMenuOption, 2500)
-            : null;
-        if (menuOption) {
-          onLog?.('info', 'Abrindo opção de upload no menu de anexos do Flow...');
-          const menuChooserPromise = page
-            .waitForEvent('filechooser', { timeout: Math.min(8000, config.timeouts.elementMs) })
-            .catch(() => null);
-          await menuOption.click({ timeout: 5000 });
-          chooser = await menuChooserPromise;
+        const revealedInput = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
+        if (!revealedInput) {
+          await this.logDomDiagnostics(page, onLog, 'Menu após clicar em anexar imagem');
+          throw new Error(
+            'Nenhum seletor de arquivos foi acionado ao clicar em anexar imagem no Google Flow. Ajuste `flow-selectors.json`.'
+          );
         }
-      }
 
-      if (chooser) {
-        if (chooser.isMultiple() && remaining.length > 1) {
-          await chooser.setFiles(remaining.splice(0, remaining.length));
+        const supportsMultiple = await revealedInput
+          .evaluate((el) => Boolean((el as unknown as { multiple?: boolean }).multiple))
+          .catch(() => false);
+
+        if (supportsMultiple && remaining.length > 1) {
+          await revealedInput.setInputFiles(remaining.splice(0, remaining.length));
         } else {
           const nextFile = remaining.shift();
           if (nextFile) {
-            await chooser.setFiles(nextFile);
+            await revealedInput.setInputFiles(nextFile);
           }
         }
         await abortableSleep(1400, signal);
-        continue;
       }
-
-      // Clicking attachButton/menuOption may have revealed a hidden file input dynamically.
-      const revealedInput = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
-      if (!revealedInput) {
-        await this.logDomDiagnostics(page, onLog, 'Menu após clicar em anexar imagem');
-        throw new Error(
-          'Nenhum seletor de arquivos foi acionado ao clicar em anexar imagem no Google Flow. Ajuste `flow-selectors.json`.'
-        );
-      }
-
-      const supportsMultiple = await revealedInput
-        .evaluate((el) => Boolean((el as unknown as { multiple?: boolean }).multiple))
-        .catch(() => false);
-
-      if (supportsMultiple && remaining.length > 1) {
-        await revealedInput.setInputFiles(remaining.splice(0, remaining.length));
-      } else {
-        const nextFile = remaining.shift();
-        if (nextFile) {
-          await revealedInput.setInputFiles(nextFile);
-        }
-      }
-      await abortableSleep(1400, signal);
+    } finally {
+      pendingChooserResolver = null;
+      cdp.off('Page.fileChooserOpened', onFileChooserOpened);
+      await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+      await cdp.detach().catch(() => {});
     }
   }
 

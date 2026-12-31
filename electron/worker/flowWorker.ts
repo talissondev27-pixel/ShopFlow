@@ -196,7 +196,8 @@ export class FlowWorker {
       };
     }
 
-    const rootFolder = this.preferences.getSettings().rootFolder;
+    const settings = this.preferences.getSettings();
+    const rootFolder = settings.rootFolder;
     const project = await getProduct(rootFolder, slug);
     if (!project) {
       return {
@@ -243,6 +244,11 @@ export class FlowWorker {
     this.pauseRequested = false;
     this.cancelRequested = false;
     this.status = 'running';
+
+    if (settings.startBrowserMinimized && this.driver.isOpen() && this.driver.isVisible()) {
+      await this.driver.hideWindow().catch(() => {});
+      this.browserVisible = this.driver.isVisible();
+    }
 
     this.addLog(
       'info',
