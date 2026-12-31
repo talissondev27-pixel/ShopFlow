@@ -14,11 +14,13 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Terminal,
   Trash2,
   Wand2,
 } from 'lucide-react';
 import type {
   AppSettings,
+  QaProvider,
   UpdateState,
   VideoDuration,
 } from '@shared/types';
@@ -32,6 +34,15 @@ interface SettingsPageProps {
   onUpdateStateChanged: (state: UpdateState) => void;
   onNotify: (type: ToastType, title: string, description?: string) => void;
 }
+
+const DEFAULT_AGY_MODELS: Array<{ id: string; label: string }> = [
+  { id: 'gemini-4-hydrogen-medium', label: 'Gemini Hydrogen (Medium) — Rápido' },
+  { id: 'gemini-4-hydrogen-high', label: 'Gemini Hydrogen (High)' },
+  { id: 'gemini-4-neon-medium', label: 'Gemini Neon (Medium)' },
+  { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+  { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+  { id: 'gemini-helium-high', label: 'Gemini Helium (High)' },
+];
 
 const GEMINI_MODEL_OPTIONS = [
   { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Recomendado — Rápido e preciso)' },
@@ -48,6 +59,18 @@ export function SettingsPage({
 }: SettingsPageProps) {
   // General form fields
   const [rootFolder, setRootFolder] = useState('');
+  const [qaProvider, setQaProvider] = useState<QaProvider>('antigravity_cli');
+  const [agyExecutablePath, setAgyExecutablePath] = useState('');
+  const [agyModel, setAgyModel] = useState('gemini-4-hydrogen-medium');
+  const [agyModels, setAgyModels] = useState<Array<{ id: string; label: string }>>(DEFAULT_AGY_MODELS);
+  const [loadingAgyModels, setLoadingAgyModels] = useState(false);
+  const [testingAgy, setTestingAgy] = useState(false);
+  const [agyTestResult, setAgyTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    version?: string;
+    executablePath?: string;
+  } | null>(null);
   const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
   const [maxRetries, setMaxRetries] = useState(2);
   const [defaultVideoDuration, setDefaultVideoDuration] = useState<VideoDuration>(6);
@@ -79,6 +102,9 @@ export function SettingsPage({
   useEffect(() => {
     if (!settings) return;
     setRootFolder(settings.rootFolder);
+    setQaProvider(settings.qaProvider);
+    setAgyExecutablePath(settings.agyExecutablePath);
+    setAgyModel(settings.agyModel);
     setGeminiModel(settings.geminiModel);
     setMaxRetries(settings.maxRetries);
     setDefaultVideoDuration(settings.defaultVideoDuration);
@@ -91,6 +117,9 @@ export function SettingsPage({
   const isDirty = Boolean(
     settings &&
       (rootFolder !== settings.rootFolder ||
+        qaProvider !== settings.qaProvider ||
+        agyExecutablePath !== settings.agyExecutablePath ||
+        agyModel !== settings.agyModel ||
         geminiModel !== settings.geminiModel ||
         maxRetries !== settings.maxRetries ||
         defaultVideoDuration !== settings.defaultVideoDuration ||
@@ -118,6 +147,9 @@ export function SettingsPage({
     try {
       const updated = await window.studioApi.updateSettings({
         rootFolder: rootFolder.trim(),
+        qaProvider,
+        agyExecutablePath: agyExecutablePath.trim(),
+        agyModel: agyModel.trim(),
         geminiModel: geminiModel.trim(),
         maxRetries,
         defaultVideoDuration,
@@ -187,6 +219,59 @@ export function SettingsPage({
         'Erro ao remover chave',
         err instanceof Error ? err.message : String(err)
       );
+    }
+  }
+
+  async function handleRefreshAgyModels() {
+    setLoadingAgyModels(true);
+    try {
+      const list = await window.studioApi.listAntigravityModels();
+      if (list.length > 0) {
+        setAgyModels(list);
+        onNotify('success', `${list.length} modelos carregados do Antigravity CLI`);
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        'Erro ao listar modelos',
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setLoadingAgyModels(false);
+    }
+  }
+
+  async function handleTestAntigravity() {
+    setTestingAgy(true);
+    setAgyTestResult(null);
+    try {
+      // Persist any unsaved agy path/model before testing so the backend uses the visible values.
+      if (
+        settings &&
+        (agyExecutablePath.trim() !== settings.agyExecutablePath ||
+          agyModel.trim() !== settings.agyModel ||
+          qaProvider !== settings.qaProvider)
+      ) {
+        const updated = await window.studioApi.updateSettings({
+          qaProvider,
+          agyExecutablePath: agyExecutablePath.trim(),
+          agyModel: agyModel.trim(),
+        });
+        onSettingsUpdated(updated);
+      }
+      const res = await window.studioApi.testAntigravityConnection();
+      setAgyTestResult(res);
+      onNotify(
+        res.ok ? 'success' : 'error',
+        res.ok ? 'Antigravity CLI conectado' : 'Falha ao conectar no agy',
+        res.message
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAgyTestResult({ ok: false, message: msg });
+      onNotify('error', 'Erro ao testar Antigravity CLI', msg);
+    } finally {
+      setTestingAgy(false);
     }
   }
 
@@ -319,8 +404,8 @@ export function SettingsPage({
         <div>
           <h2 className="text-lg font-bold text-zinc-100 tracking-tight">Configurações</h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Gerencie pasta do workspace, chave Gemini Vision QA, parâmetros da fila, seletores do
-            Google Flow e atualizações.
+            Gerencie pasta do workspace, conexão com o Antigravity CLI (ou API Gemini opcional),
+            parâmetros da fila, seletores do Google Flow e atualizações.
           </p>
         </div>
 
@@ -373,138 +458,264 @@ export function SettingsPage({
         </p>
       </section>
 
-      {/* 2. Gemini API & Model */}
+      {/* 2. Visual QA Provider (Antigravity CLI default / Gemini API optional) */}
       <section className="studio-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            <KeyRound className="w-4 h-4 text-rose-400" />
-            Gemini Vision QA (API)
-          </div>
-
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-              settings?.hasGeminiApiKey
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {settings?.hasGeminiApiKey
-              ? 'Chave configurada (safeStorage)'
-              : 'Chave não configurada'}
-          </span>
-        </div>
-
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-zinc-300 block">
-            Chave da API Gemini
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <div className="relative flex-1 min-w-[260px]">
-              <input
-                type={showApiKey ? 'text' : 'password'}
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder={
-                  settings?.hasGeminiApiKey
-                    ? '•••••••••••••••••••••••• (digite uma nova chave para substituir)'
-                    : 'AIzaSy...'
-                }
-                className="w-full pl-3 pr-9 py-2 rounded-xl text-xs font-mono studio-input"
-              />
-              <button
-                type="button"
-                onClick={() => setShowApiKey((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
-                aria-label="Mostrar/ocultar chave"
-              >
-                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              disabled={savingKey || !apiKeyInput.trim()}
-              onClick={() => void handleSaveApiKey()}
-              className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-semibold transition-colors"
-            >
-              {savingKey ? 'Salvando...' : 'Salvar chave'}
-            </button>
-
-            <button
-              type="button"
-              disabled={testingKey || !settings?.hasGeminiApiKey}
-              onClick={() => void handleTestGemini()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:border-zinc-800 border border-sky-500/35 text-sky-200 text-xs font-semibold transition-colors"
-            >
-              {testingKey ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" />
-              )}
-              Testar conexão
-            </button>
-
-            {settings?.hasGeminiApiKey && (
-              <button
-                type="button"
-                onClick={() => setConfirmClearKey(true)}
-                className="p-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/35 text-zinc-400 hover:text-rose-300 transition-colors"
-                title="Remover chave armazenada"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+            {qaProvider === 'antigravity_cli' ? (
+              <Terminal className="w-4 h-4 text-rose-400" />
+            ) : (
+              <KeyRound className="w-4 h-4 text-rose-400" />
             )}
+            Inspeção Visual IA (QA)
           </div>
 
-          {testResult && (
-            <div
-              className={`rounded-xl px-3 py-2 text-xs border ${
-                testResult.ok
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+          <div className="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setQaProvider('antigravity_cli')}
+              className={`px-3 py-1 rounded-lg transition-colors ${
+                qaProvider === 'antigravity_cli'
+                  ? 'bg-rose-500 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {testResult.message}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-800/70">
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-zinc-300">Modelo Gemini para QA</span>
-            <select
-              value={
-                GEMINI_MODEL_OPTIONS.some((o) => o.value === geminiModel)
-                  ? geminiModel
-                  : 'custom'
-              }
-              onChange={(e) => {
-                if (e.target.value !== 'custom') setGeminiModel(e.target.value);
-              }}
-              className="w-full px-3 py-2 rounded-xl text-xs studio-input"
+              Antigravity CLI (agy)
+            </button>
+            <button
+              type="button"
+              onClick={() => setQaProvider('gemini_api')}
+              className={`px-3 py-1 rounded-lg transition-colors ${
+                qaProvider === 'gemini_api'
+                  ? 'bg-rose-500 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              {GEMINI_MODEL_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-              {!GEMINI_MODEL_OPTIONS.some((o) => o.value === geminiModel) && (
-                <option value="custom">Customizado: {geminiModel}</option>
-              )}
-            </select>
-          </label>
-
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-zinc-300">ID exato do modelo (editável)</span>
-            <input
-              type="text"
-              value={geminiModel}
-              onChange={(e) => setGeminiModel(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl text-xs font-mono studio-input"
-            />
-          </label>
+              Gemini API (chave)
+            </button>
+          </div>
         </div>
+
+        {qaProvider === 'antigravity_cli' ? (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-emerald-500/8 border border-emerald-500/25 px-3.5 py-2.5 text-xs text-emerald-200">
+              Conectado diretamente ao <span className="font-mono font-semibold">agy</span> CLI
+              instalado neste computador — <strong>sem precisar de chave da API Gemini</strong>.
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-zinc-300">Modelo do Antigravity</span>
+                  <button
+                    type="button"
+                    disabled={loadingAgyModels}
+                    onClick={() => void handleRefreshAgyModels()}
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                  >
+                    {loadingAgyModels ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3" />
+                    )}
+                    Carregar via agy models
+                  </button>
+                </div>
+                <select
+                  value={agyModels.some((o) => o.id === agyModel) ? agyModel : 'custom'}
+                  onChange={(e) => {
+                    if (e.target.value !== 'custom') setAgyModel(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-xs studio-input"
+                >
+                  {agyModels.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {!agyModels.some((o) => o.id === agyModel) && (
+                    <option value="custom">Customizado: {agyModel}</option>
+                  )}
+                </select>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="text-xs font-medium text-zinc-300">
+                  Caminho do executável agy (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={agyExecutablePath}
+                  onChange={(e) => setAgyExecutablePath(e.target.value)}
+                  placeholder="Auto-detectar (PATH / %LOCALAPPDATA%\agy\bin\agy.exe)"
+                  className="w-full px-3 py-2 rounded-xl text-xs font-mono studio-input"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={testingAgy}
+                onClick={() => void handleTestAntigravity()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:bg-zinc-900 disabled:text-zinc-600 border border-sky-500/35 text-sky-200 text-xs font-semibold transition-colors"
+              >
+                {testingAgy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                Testar conexão Antigravity CLI
+              </button>
+              <span className="text-[11px] text-zinc-500">
+                Usa <span className="font-mono text-zinc-400">agy --print --output-format json</span>{' '}
+                com leitura direta das imagens.
+              </span>
+            </div>
+
+            {agyTestResult && (
+              <div
+                className={`rounded-xl px-3 py-2.5 text-xs border space-y-1 ${
+                  agyTestResult.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                }`}
+              >
+                <div className="font-semibold">{agyTestResult.message}</div>
+                {(agyTestResult.version || agyTestResult.executablePath) && (
+                  <div className="text-[10px] opacity-80 font-mono">
+                    {agyTestResult.version ? `v${agyTestResult.version} · ` : ''}
+                    {agyTestResult.executablePath ?? ''}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-300">Chave da API Gemini</span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                  settings?.hasGeminiApiKey
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {settings?.hasGeminiApiKey
+                  ? 'Chave configurada (safeStorage)'
+                  : 'Chave não configurada'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <div className="relative flex-1 min-w-[260px]">
+                <input
+                  type={showApiKey ? 'text' : 'password'}
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder={
+                    settings?.hasGeminiApiKey
+                      ? '•••••••••••••••••••••••• (digite uma nova chave para substituir)'
+                      : 'AIzaSy...'
+                  }
+                  className="w-full pl-3 pr-9 py-2 rounded-xl text-xs font-mono studio-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                  aria-label="Mostrar/ocultar chave"
+                >
+                  {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingKey || !apiKeyInput.trim()}
+                onClick={() => void handleSaveApiKey()}
+                className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-semibold transition-colors"
+              >
+                {savingKey ? 'Salvando...' : 'Salvar chave'}
+              </button>
+
+              <button
+                type="button"
+                disabled={testingKey || !settings?.hasGeminiApiKey}
+                onClick={() => void handleTestGemini()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:border-zinc-800 border border-sky-500/35 text-sky-200 text-xs font-semibold transition-colors"
+              >
+                {testingKey ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                Testar conexão
+              </button>
+
+              {settings?.hasGeminiApiKey && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearKey(true)}
+                  className="p-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/35 text-zinc-400 hover:text-rose-300 transition-colors"
+                  title="Remover chave armazenada"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {testResult && (
+              <div
+                className={`rounded-xl px-3 py-2 text-xs border ${
+                  testResult.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                }`}
+              >
+                {testResult.message}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-800/70">
+              <label className="space-y-1.5">
+                <span className="text-xs font-medium text-zinc-300">Modelo Gemini para QA</span>
+                <select
+                  value={
+                    GEMINI_MODEL_OPTIONS.some((o) => o.value === geminiModel)
+                      ? geminiModel
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== 'custom') setGeminiModel(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-xs studio-input"
+                >
+                  {GEMINI_MODEL_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {!GEMINI_MODEL_OPTIONS.some((o) => o.value === geminiModel) && (
+                    <option value="custom">Customizado: {geminiModel}</option>
+                  )}
+                </select>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="text-xs font-medium text-zinc-300">ID exato do modelo (editável)</span>
+                <input
+                  type="text"
+                  value={geminiModel}
+                  onChange={(e) => setGeminiModel(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-xs font-mono studio-input"
+                />
+              </label>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 3. Pipeline & Video Defaults */}
@@ -723,8 +934,8 @@ export function SettingsPage({
         }
       >
         <p className="text-xs text-zinc-300 leading-relaxed">
-          O QA automático com Gemini Vision ficará indisponível até que você cadastre uma nova chave
-          da API.
+          O provedor Gemini API ficará indisponível até que você cadastre uma nova chave. Você pode
+          continuar usando o <strong>Antigravity CLI (agy)</strong> sem chave de API.
         </p>
       </Modal>
 

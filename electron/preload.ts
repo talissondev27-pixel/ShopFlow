@@ -25,6 +25,8 @@ const studioApi: StudioApi = {
   setGeminiApiKey: (apiKey) => ipcRenderer.invoke('settings:setGeminiApiKey', apiKey),
   clearGeminiApiKey: () => ipcRenderer.invoke('settings:clearGeminiApiKey'),
   testGeminiConnection: () => ipcRenderer.invoke('settings:testGeminiConnection'),
+  testAntigravityConnection: () => ipcRenderer.invoke('settings:testAntigravityConnection'),
+  listAntigravityModels: () => ipcRenderer.invoke('settings:listAntigravityModels'),
   readSelectorsConfig: () => ipcRenderer.invoke('settings:readSelectorsConfig'),
   saveSelectorsConfig: (content) => ipcRenderer.invoke('settings:saveSelectorsConfig', content),
 

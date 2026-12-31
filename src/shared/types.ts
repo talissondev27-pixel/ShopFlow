@@ -232,8 +232,13 @@ export interface CreateProductInput {
 // Settings & Preferences
 // ============================================================
 
+export type QaProvider = 'antigravity_cli' | 'gemini_api';
+
 export interface AppSettings {
   rootFolder: string;
+  qaProvider: QaProvider;
+  agyExecutablePath: string;
+  agyModel: string;
   geminiModel: string;
   hasGeminiApiKey: boolean;
   maxRetries: number;
@@ -247,6 +252,9 @@ export interface AppSettings {
 
 export interface UpdateSettingsInput {
   rootFolder?: string;
+  qaProvider?: QaProvider;
+  agyExecutablePath?: string;
+  agyModel?: string;
   geminiModel?: string;
   maxRetries?: number;
   defaultVideoDuration?: VideoDuration;
@@ -345,6 +353,13 @@ export interface StudioApi {
   setGeminiApiKey: (apiKey: string) => Promise<{ ok: boolean; encrypted: boolean; error?: string }>;
   clearGeminiApiKey: () => Promise<AppSettings>;
   testGeminiConnection: () => Promise<{ ok: boolean; message: string }>;
+  testAntigravityConnection: () => Promise<{
+    ok: boolean;
+    message: string;
+    version?: string;
+    executablePath?: string;
+  }>;
+  listAntigravityModels: () => Promise<Array<{ id: string; label: string }>>;
   readSelectorsConfig: () => Promise<{ path: string; content: string }>;
   saveSelectorsConfig: (content: string) => Promise<IpcResult<boolean>>;
 

@@ -6,12 +6,16 @@ import path from 'node:path';
 import type {
   AppSettings,
   IpcResult,
+  QaProvider,
   UpdateSettingsInput,
   VideoDuration,
 } from '../../src/shared/types';
 
 interface StoredPreferences {
   rootFolder: string;
+  qaProvider: QaProvider;
+  agyExecutablePath: string;
+  agyModel: string;
   geminiModel: string;
   geminiApiKeyEncrypted: string;
   maxRetries: number;
@@ -34,10 +38,16 @@ export interface PreferencesManager {
   saveSelectorsConfig(content: string): IpcResult<boolean>;
 }
 
+const DEFAULT_QA_PROVIDER: QaProvider = 'antigravity_cli';
+const DEFAULT_AGY_MODEL = 'gemini-4-hydrogen-medium';
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_VIDEO_DURATION: VideoDuration = 6;
+
+function normalizeQaProvider(value: unknown): QaProvider {
+  return value === 'gemini_api' ? 'gemini_api' : 'antigravity_cli';
+}
 
 // Under esbuild CJS bundling, CJS modules with default interop can land on `.default`.
 const StoreCtor = ((ElectronStore as unknown as { default?: typeof ElectronStore }).default ??
@@ -132,6 +142,9 @@ export function createPreferencesManager(): PreferencesManager {
     name: 'preferences',
     defaults: {
       rootFolder: defaultRootFolder,
+      qaProvider: DEFAULT_QA_PROVIDER,
+      agyExecutablePath: '',
+      agyModel: DEFAULT_AGY_MODEL,
       geminiModel: DEFAULT_GEMINI_MODEL,
       geminiApiKeyEncrypted: '',
       maxRetries: DEFAULT_MAX_RETRIES,
@@ -202,10 +215,21 @@ export function createPreferencesManager(): PreferencesManager {
         ? rawFlowUrl.trim()
         : DEFAULT_FLOW_URL;
 
+    const rawAgyModel = store.get('agyModel');
+    const agyModel =
+      typeof rawAgyModel === 'string' && rawAgyModel.trim().length > 0
+        ? rawAgyModel.trim()
+        : DEFAULT_AGY_MODEL;
+
+    const rawAgyExec = store.get('agyExecutablePath');
+
     const rawBrowserPath = store.get('browserExecutablePath');
 
     return {
       rootFolder,
+      qaProvider: normalizeQaProvider(store.get('qaProvider')),
+      agyExecutablePath: typeof rawAgyExec === 'string' ? rawAgyExec.trim() : '',
+      agyModel,
       geminiModel,
       hasGeminiApiKey: getGeminiApiKey() !== null,
       maxRetries: clampRetries(store.get('maxRetries')),
@@ -223,6 +247,21 @@ export function createPreferencesManager(): PreferencesManager {
       const trimmed = patch.rootFolder.trim();
       if (trimmed.length > 0) {
         store.set('rootFolder', path.resolve(trimmed));
+      }
+    }
+
+    if (patch.qaProvider !== undefined) {
+      store.set('qaProvider', normalizeQaProvider(patch.qaProvider));
+    }
+
+    if (typeof patch.agyExecutablePath === 'string') {
+      store.set('agyExecutablePath', patch.agyExecutablePath.trim());
+    }
+
+    if (typeof patch.agyModel === 'string') {
+      const trimmed = patch.agyModel.trim();
+      if (trimmed.length > 0) {
+        store.set('agyModel', trimmed);
       }
     }
 

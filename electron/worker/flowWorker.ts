@@ -11,6 +11,7 @@ import type {
 } from '../../src/shared/types';
 import { MODEL_ANGLE_LABELS } from '../../src/shared/types';
 import { generateImagePrompt } from '../prompts/imagePrompts';
+import { inspectFrameWithAntigravity } from '../qa/antigravityQa';
 import { inspectFrameWithGemini } from '../qa/geminiQa';
 import type { PreferencesManager } from '../store/preferences';
 import {
@@ -520,8 +521,9 @@ export class FlowWorker {
         job.id
       );
 
-      // Run Gemini Vision QA if API key is configured.
-      const geminiApiKey = this.preferences.getGeminiApiKey();
+      // Run visual QA via configured provider (default: Antigravity CLI, no API key required).
+      const useAntigravity = settings.qaProvider === 'antigravity_cli';
+      const geminiApiKey = useAntigravity ? null : this.preferences.getGeminiApiKey();
       const attemptRecord: JobAttemptRecord = {
         attempt: job.attempt,
         prompt: promptUsed,
@@ -530,7 +532,7 @@ export class FlowWorker {
         startedAt: attemptStartedAt,
       };
 
-      if (!geminiApiKey) {
+      if (!useAntigravity && !geminiApiKey) {
         attemptRecord.finishedAt = new Date().toISOString();
         job.attempts.push(attemptRecord);
         job.status = 'manual_review';
@@ -539,7 +541,7 @@ export class FlowWorker {
         this.onProjectUpdated(project);
         this.addLog(
           'warn',
-          'Chave da API Gemini não configurada em Configurações. Frame enviado para revisão manual.',
+          'Chave da API Gemini não configurada em Configurações (ou mude o provedor para Antigravity CLI). Frame enviado para revisão manual.',
           job.id
         );
         return;
@@ -552,22 +554,36 @@ export class FlowWorker {
 
       this.addLog(
         'info',
-        `[${job.color} / ${job.take}] Executando QA visual com Gemini (${settings.geminiModel})...`,
+        useAntigravity
+          ? `[${job.color} / ${job.take}] Executando QA visual via Antigravity CLI (${settings.agyModel})...`
+          : `[${job.color} / ${job.take}] Executando QA visual com Gemini (${settings.geminiModel})...`,
         job.id
       );
 
       try {
-        const qaResult = await inspectFrameWithGemini({
-          apiKey: geminiApiKey,
-          model: settings.geminiModel,
-          realPhotoPath: realPhotoAbsPath,
-          generatedFramePath: savedFrame.frameAbsolutePath,
-          expectedColor: job.color,
-          category: project.category,
-          take: job.take,
-          fabricNotes: project.fabricNotes,
-          extraInstructions: project.extraInstructions,
-        });
+        const qaResult = useAntigravity
+          ? await inspectFrameWithAntigravity({
+              executablePath: settings.agyExecutablePath,
+              model: settings.agyModel,
+              realPhotoPath: realPhotoAbsPath,
+              generatedFramePath: savedFrame.frameAbsolutePath,
+              expectedColor: job.color,
+              category: project.category,
+              take: job.take,
+              fabricNotes: project.fabricNotes,
+              extraInstructions: project.extraInstructions,
+            })
+          : await inspectFrameWithGemini({
+              apiKey: geminiApiKey!,
+              model: settings.geminiModel,
+              realPhotoPath: realPhotoAbsPath,
+              generatedFramePath: savedFrame.frameAbsolutePath,
+              expectedColor: job.color,
+              category: project.category,
+              take: job.take,
+              fabricNotes: project.fabricNotes,
+              extraInstructions: project.extraInstructions,
+            });
 
         // Reload latest project in case user touched another job concurrently.
         const latestProject = (await getProduct(rootFolder, slug)) ?? project;

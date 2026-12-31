@@ -26,6 +26,11 @@ import type {
 } from '../src/shared/types';
 import { generateImagePrompt } from './prompts/imagePrompts';
 import { generateVideoPrompt } from './prompts/videoPrompts';
+import {
+  inspectFrameWithAntigravity,
+  listAntigravityModels,
+  testAntigravityConnection,
+} from './qa/antigravityQa';
 import { inspectFrameWithGemini, testGeminiApiKey } from './qa/geminiQa';
 import { createPreferencesManager } from './store/preferences';
 import type { PreferencesManager } from './store/preferences';
@@ -296,6 +301,16 @@ function registerIpcHandlers(): void {
     return testGeminiApiKey(apiKey, model);
   });
 
+  ipcMain.handle('settings:testAntigravityConnection', async () => {
+    const settings = preferences.getSettings();
+    return testAntigravityConnection(settings.agyExecutablePath, settings.agyModel);
+  });
+
+  ipcMain.handle('settings:listAntigravityModels', async () => {
+    const settings = preferences.getSettings();
+    return listAntigravityModels(settings.agyExecutablePath);
+  });
+
   ipcMain.handle('settings:readSelectorsConfig', () => preferences.readSelectorsConfig());
 
   ipcMain.handle('settings:saveSelectorsConfig', (_event, content: string) =>
@@ -470,12 +485,14 @@ function registerIpcHandlers(): void {
     async (_event, slug: string, jobId: string): Promise<IpcResult<ProductProject>> => {
       const settings = preferences.getSettings();
       const rootFolder = settings.rootFolder;
-      const apiKey = preferences.getGeminiApiKey();
+      const useAntigravity = settings.qaProvider === 'antigravity_cli';
+      const apiKey = useAntigravity ? null : preferences.getGeminiApiKey();
 
-      if (!apiKey) {
+      if (!useAntigravity && !apiKey) {
         return {
           ok: false,
-          error: 'Chave da API Gemini não configurada. Adicione sua chave em Configurações.',
+          error:
+            'Chave da API Gemini não configurada. Adicione sua chave em Configurações ou alterne o provedor de QA para Antigravity CLI.',
         };
       }
 
@@ -514,17 +531,29 @@ function registerIpcHandlers(): void {
       sendToRenderer('project:updated', runningProject);
 
       try {
-        const qaResult = await inspectFrameWithGemini({
-          apiKey,
-          model: settings.geminiModel,
-          realPhotoPath: realPhotoAbs,
-          generatedFramePath: frameAbs,
-          expectedColor: job.color,
-          category: project.category,
-          take: job.take,
-          fabricNotes: project.fabricNotes,
-          extraInstructions: project.extraInstructions,
-        });
+        const qaResult = useAntigravity
+          ? await inspectFrameWithAntigravity({
+              executablePath: settings.agyExecutablePath,
+              model: settings.agyModel,
+              realPhotoPath: realPhotoAbs,
+              generatedFramePath: frameAbs,
+              expectedColor: job.color,
+              category: project.category,
+              take: job.take,
+              fabricNotes: project.fabricNotes,
+              extraInstructions: project.extraInstructions,
+            })
+          : await inspectFrameWithGemini({
+              apiKey: apiKey!,
+              model: settings.geminiModel,
+              realPhotoPath: realPhotoAbs,
+              generatedFramePath: frameAbs,
+              expectedColor: job.color,
+              category: project.category,
+              take: job.take,
+              fabricNotes: project.fabricNotes,
+              extraInstructions: project.extraInstructions,
+            });
 
         const latestProject = (await getProduct(rootFolder, slug)) ?? runningProject;
         const latestJob = latestProject.jobs.find((item) => item.id === jobId);
@@ -556,7 +585,7 @@ function registerIpcHandlers(): void {
         const latestJob = latestProject.jobs.find((item) => item.id === jobId);
         if (latestJob) {
           latestJob.status = previousStatus === 'qa_running' ? 'manual_review' : previousStatus;
-          latestJob.lastError = `Erro no QA Gemini: ${errMsg}`;
+          latestJob.lastError = `Erro no QA (${useAntigravity ? 'Antigravity CLI' : 'Gemini'}): ${errMsg}`;
           latestJob.updatedAt = new Date().toISOString();
           const saved = await saveProduct(rootFolder, latestProject);
           sendToRenderer('project:updated', saved);

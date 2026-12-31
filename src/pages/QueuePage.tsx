@@ -678,7 +678,7 @@ export function QueuePage({
           <div className="h-36 overflow-y-auto px-5 py-2.5 font-mono text-[11px] space-y-1 bg-black/50">
             {workerState.logs.length === 0 ? (
               <p className="text-zinc-600 italic">
-                Aguardando eventos do worker do Google Flow e QA Gemini...
+                Aguardando eventos do worker do Google Flow e QA visual por IA...
               </p>
             ) : (
               workerState.logs.map((entry) => {
