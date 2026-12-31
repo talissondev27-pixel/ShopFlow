@@ -11,7 +11,10 @@ import {
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  AutoEditorProgress,
+  AutoEditorRenderRequest,
   CreateProductInput,
+  ExtractFormatProgress,
   FileDialogResult,
   FlowWorkerState,
   IpcResult,
@@ -22,8 +25,19 @@ import type {
   UpdateSettingsInput,
   UpdateState,
   VideoDuration,
+  VideoFormatBlueprint,
   VideoPreset,
 } from '../src/shared/types';
+import { renderAutoEditorVideo } from './editor/autoEditor';
+import { extractFormatFromVideo } from './formats/formatExtractor';
+import {
+  deleteFormat,
+  ensureFormatsLibrary,
+  getFormat,
+  listFormats,
+  saveFormat,
+} from './formats/formatStore';
+import { checkMediaTools, probeMedia } from './formats/mediaTools';
 import { generateImagePrompt } from './prompts/imagePrompts';
 import { generateVideoPrompt } from './prompts/videoPrompts';
 import {
@@ -88,6 +102,8 @@ let isDisposingForQuit = false;
 function sendToRenderer(channel: 'worker:state', payload: FlowWorkerState): void;
 function sendToRenderer(channel: 'project:updated', payload: ProductProject): void;
 function sendToRenderer(channel: 'updater:state', payload: UpdateState): void;
+function sendToRenderer(channel: 'formats:extractProgress', payload: ExtractFormatProgress): void;
+function sendToRenderer(channel: 'editor:renderProgress', payload: AutoEditorProgress): void;
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
@@ -127,7 +143,7 @@ function createMainWindow(): BrowserWindow {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#09090b',
-    title: 'TikTok Shop Studio',
+    title: 'ShopFlow',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -244,6 +260,60 @@ function registerIpcHandlers(): void {
           {
             name: 'Imagens',
             extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'avif'],
+          },
+        ],
+      };
+      const result = win
+        ? await dialog.showOpenDialog(win, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+
+      return {
+        canceled: result.canceled,
+        paths: result.filePaths,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'dialog:pickVideos',
+    async (_event, options?: { multiple?: boolean; title?: string }): Promise<FileDialogResult> => {
+      const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
+      const properties: Electron.OpenDialogOptions['properties'] = ['openFile'];
+      if (options?.multiple) {
+        properties.push('multiSelections');
+      }
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: options?.title ?? 'Selecionar vídeos',
+        properties,
+        filters: [
+          {
+            name: 'Vídeos',
+            extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v'],
+          },
+        ],
+      };
+      const result = win
+        ? await dialog.showOpenDialog(win, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+
+      return {
+        canceled: result.canceled,
+        paths: result.filePaths,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'dialog:pickAudio',
+    async (_event, options?: { title?: string }): Promise<FileDialogResult> => {
+      const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: options?.title ?? 'Selecionar áudio',
+        properties: ['openFile'],
+        filters: [
+          {
+            name: 'Áudio',
+            extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
           },
         ],
       };
@@ -747,11 +817,108 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updater:install', () => {
     appUpdater.installUpdate();
   });
+
+  // ---- Format Extractor & Blueprint Library (_FORMATOS/) ----
+  ipcMain.handle('formats:list', async () => {
+    const rootFolder = preferences.getSettings().rootFolder;
+    await ensureFormatsLibrary(rootFolder);
+    return listFormats(rootFolder);
+  });
+
+  ipcMain.handle('formats:get', async (_event, slug: string) => {
+    const rootFolder = preferences.getSettings().rootFolder;
+    return getFormat(rootFolder, slug);
+  });
+
+  ipcMain.handle(
+    'formats:save',
+    async (_event, blueprint: VideoFormatBlueprint): Promise<IpcResult<VideoFormatBlueprint>> => {
+      try {
+        const rootFolder = preferences.getSettings().rootFolder;
+        const saved = await saveFormat(rootFolder, blueprint);
+        return { ok: true, data: saved };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'formats:delete',
+    async (_event, slug: string): Promise<IpcResult<boolean>> => {
+      try {
+        const rootFolder = preferences.getSettings().rootFolder;
+        const deleted = await deleteFormat(rootFolder, slug);
+        return { ok: true, data: deleted };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'formats:extract',
+    async (_event, videoPath: string, customName?: string): Promise<IpcResult<VideoFormatBlueprint>> => {
+      try {
+        const settings = preferences.getSettings();
+        const extracted = await extractFormatFromVideo({
+          rootFolder: settings.rootFolder,
+          videoPath,
+          customName,
+          agyExecutablePath: settings.agyExecutablePath,
+          agyModel: settings.agyModel,
+          onProgress: (progress) => sendToRenderer('formats:extractProgress', progress),
+        });
+        return { ok: true, data: extracted };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendToRenderer('formats:extractProgress', {
+          stage: 'error',
+          message: msg,
+          percent: 0,
+        });
+        return { ok: false, error: msg };
+      }
+    }
+  );
+
+  // ---- Auto-Editor (FFmpeg) ----
+  ipcMain.handle('editor:checkTools', () => checkMediaTools());
+
+  ipcMain.handle('editor:probeVideo', async (_event, filePath: string) => {
+    try {
+      const info = await probeMedia(filePath);
+      return { ok: true, data: info };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('editor:render', async (_event, request: AutoEditorRenderRequest) => {
+    try {
+      const rootFolder = preferences.getSettings().rootFolder;
+      const result = await renderAutoEditorVideo({
+        request,
+        rootFolder,
+        onProgress: (progress) => sendToRenderer('editor:renderProgress', progress),
+      });
+      return { ok: true, data: result };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      sendToRenderer('editor:renderProgress', {
+        stage: 'error',
+        message: msg,
+        percent: 0,
+      });
+      return { ok: false, error: msg };
+    }
+  });
 }
 
 app.whenReady().then(async () => {
   preferences = createPreferencesManager();
   await ensureWorkspaceLayout(preferences.getSettings().rootFolder);
+  await ensureFormatsLibrary(preferences.getSettings().rootFolder).catch(() => {});
 
   flowWorker = new FlowWorker({
     preferences,

@@ -14,6 +14,7 @@ import type {
   VideoDuration,
   VideoPreset,
 } from '../../src/shared/types';
+import { getFormat, instantiateTemplate } from '../formats/formatStore.ts';
 import { generateImagePrompt, getDefaultSettingDescription } from '../prompts/imagePrompts.ts';
 import { formatBatchVideoPrompts, generateVideoPrompt } from '../prompts/videoPrompts.ts';
 
@@ -583,13 +584,31 @@ export async function createProduct(
     throw new Error('Adicione pelo menos uma cor para montar a fila.');
   }
 
+  const requestedFormatSlug = input.formatSlug?.trim() || '';
+  const loadedFormat = requestedFormatSlug
+    ? await getFormat(rootFolder, requestedFormatSlug)
+    : null;
+  if (requestedFormatSlug && !loadedFormat) {
+    throw new Error(`Formato não encontrado na biblioteca: "${requestedFormatSlug}".`);
+  }
+
   const seenTakes = new Set<TakeType>();
   const takes: TakeType[] = [];
-  for (const take of input.takes) {
-    if (!VALID_TAKES.includes(take)) continue;
-    if (!seenTakes.has(take)) {
-      seenTakes.add(take);
-      takes.push(take);
+  if (loadedFormat) {
+    for (const scene of loadedFormat.scenes) {
+      if (!VALID_TAKES.includes(scene.takeHint)) continue;
+      if (!seenTakes.has(scene.takeHint)) {
+        seenTakes.add(scene.takeHint);
+        takes.push(scene.takeHint);
+      }
+    }
+  } else {
+    for (const take of input.takes) {
+      if (!VALID_TAKES.includes(take)) continue;
+      if (!seenTakes.has(take)) {
+        seenTakes.add(take);
+        takes.push(take);
+      }
     }
   }
   if (takes.length === 0) {
@@ -636,54 +655,106 @@ export async function createProduct(
 
   const jobs: GenerationJob[] = [];
   let jobIndex = 0;
-  for (const color of colors) {
-    const colorSlug = slugify(color);
-    for (let takeIndex = 0; takeIndex < takes.length; takeIndex += 1) {
-      const take = takes[takeIndex];
-      const videoPreset = TAKE_TO_DEFAULT_PRESET[take];
-      const realPhotoPath = selectRealPhotoForJob(photos, color, colorSlug, takeIndex, jobIndex);
 
-      const prompt = generateImagePrompt({
-        category,
-        color,
-        take,
-        fabricNotes,
-        extraInstructions,
-        settingDescription,
-        skinTone: baseModel.skinTone,
-        bodyBuild: baseModel.bodyBuild,
-      });
+  if (loadedFormat) {
+    const orderedScenes = loadedFormat.scenes
+      .slice()
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const templateProduct = input.category.trim() || name;
 
-      const videoPrompt = generateVideoPrompt({
-        category,
-        color,
-        take,
-        preset: videoPreset,
-        duration: defaultVideoDuration,
-        fabricNotes,
-      });
+    for (const color of colors) {
+      const colorSlug = slugify(color);
+      for (let sceneIndex = 0; sceneIndex < orderedScenes.length; sceneIndex += 1) {
+        const scene = orderedScenes[sceneIndex];
+        const take: TakeType = VALID_TAKES.includes(scene.takeHint) ? scene.takeHint : 'frente';
+        const videoPreset = TAKE_TO_DEFAULT_PRESET[take];
+        const realPhotoPath = selectRealPhotoForJob(photos, color, colorSlug, sceneIndex, jobIndex);
+        const templateVars = {
+          product: templateProduct,
+          color,
+          fabric: fabricNotes,
+          extras: extraInstructions,
+        };
 
-      jobs.push({
-        id: `${colorSlug}-${take}-${crypto.randomBytes(4).toString('hex')}`,
-        projectSlug: slug,
-        color,
-        colorSlug,
-        take,
-        modelAngle: TAKE_TO_ANGLE[take],
-        realPhotoPath,
-        prompt,
-        status: 'pending',
-        attempt: 0,
-        maxRetries,
-        attempts: [],
-        videoPreset,
-        videoDuration: defaultVideoDuration,
-        videoCustomAction: '',
-        videoPrompt,
-        updatedAt: now,
-      });
+        const prompt = instantiateTemplate(scene.imagePromptTemplate, templateVars);
+        const videoPrompt = instantiateTemplate(scene.videoPromptTemplate, templateVars);
 
-      jobIndex += 1;
+        jobs.push({
+          id: `${colorSlug}-${take}-${crypto.randomBytes(4).toString('hex')}`,
+          projectSlug: slug,
+          color,
+          colorSlug,
+          take,
+          modelAngle: TAKE_TO_ANGLE[take],
+          realPhotoPath,
+          prompt,
+          status: 'pending',
+          attempt: 0,
+          maxRetries,
+          attempts: [],
+          videoPreset,
+          videoDuration: normalizeDuration(scene.suggestedVeoDuration),
+          videoCustomAction: scene.motionDescription ?? '',
+          videoPrompt,
+          sceneTitle: scene.title,
+          sceneOrder: scene.order,
+          targetCutDurationSec: scene.targetDurationSec,
+          updatedAt: now,
+        });
+
+        jobIndex += 1;
+      }
+    }
+  } else {
+    for (const color of colors) {
+      const colorSlug = slugify(color);
+      for (let takeIndex = 0; takeIndex < takes.length; takeIndex += 1) {
+        const take = takes[takeIndex];
+        const videoPreset = TAKE_TO_DEFAULT_PRESET[take];
+        const realPhotoPath = selectRealPhotoForJob(photos, color, colorSlug, takeIndex, jobIndex);
+
+        const prompt = generateImagePrompt({
+          category,
+          color,
+          take,
+          fabricNotes,
+          extraInstructions,
+          settingDescription,
+          skinTone: baseModel.skinTone,
+          bodyBuild: baseModel.bodyBuild,
+        });
+
+        const videoPrompt = generateVideoPrompt({
+          category,
+          color,
+          take,
+          preset: videoPreset,
+          duration: defaultVideoDuration,
+          fabricNotes,
+        });
+
+        jobs.push({
+          id: `${colorSlug}-${take}-${crypto.randomBytes(4).toString('hex')}`,
+          projectSlug: slug,
+          color,
+          colorSlug,
+          take,
+          modelAngle: TAKE_TO_ANGLE[take],
+          realPhotoPath,
+          prompt,
+          status: 'pending',
+          attempt: 0,
+          maxRetries,
+          attempts: [],
+          videoPreset,
+          videoDuration: defaultVideoDuration,
+          videoCustomAction: '',
+          videoPrompt,
+          updatedAt: now,
+        });
+
+        jobIndex += 1;
+      }
     }
   }
 
@@ -699,6 +770,11 @@ export async function createProduct(
     takes,
     photos,
     jobs,
+    formatSlug: loadedFormat?.slug,
+    formatName: loadedFormat?.name,
+    scriptText: loadedFormat
+      ? input.scriptText?.trim() || loadedFormat.scriptSkeleton
+      : input.scriptText?.trim() || undefined,
     createdAt: now,
     updatedAt: now,
   };

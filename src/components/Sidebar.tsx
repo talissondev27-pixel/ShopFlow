@@ -5,6 +5,7 @@ import {
   Clapperboard,
   Eye,
   EyeOff,
+  Film,
   Globe,
   ListChecks,
   PlusCircle,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   UserSquare2,
+  Wand2,
 } from 'lucide-react';
 import type {
   BaseModelMetadata,
@@ -24,11 +26,13 @@ import { FlowWorkerBadge } from './StatusBadge';
 import { MediaImage } from './MediaImage';
 
 export type NavView =
+  | 'formats'
   | 'models'
   | 'new-product'
   | 'queue'
   | 'review'
   | 'video-prompts'
+  | 'auto-editor'
   | 'settings';
 
 interface SidebarProps {
@@ -40,6 +44,7 @@ interface SidebarProps {
   onSelectProduct: (slug: string) => void;
   onRequestDeleteProduct: (product: ProductSummary) => void;
   baseModel: BaseModelMetadata | null;
+  formatsCount?: number;
   workerState: FlowWorkerState;
   onConnectFlow: () => void;
   onToggleBrowserVisibility: () => void;
@@ -55,6 +60,7 @@ export function Sidebar({
   onSelectProduct,
   onRequestDeleteProduct,
   baseModel,
+  formatsCount = 0,
   workerState,
   onConnectFlow,
   onToggleBrowserVisibility,
@@ -90,6 +96,13 @@ export function Sidebar({
     badgeTone?: 'neutral' | 'emerald' | 'amber' | 'rose' | 'sky';
   }> = [
     {
+      id: 'formats',
+      label: 'Formatos',
+      icon: Wand2,
+      badge: formatsCount > 0 ? String(formatsCount) : undefined,
+      badgeTone: 'neutral',
+    },
+    {
       id: 'models',
       label: 'Modelo Base',
       icon: UserSquare2,
@@ -123,6 +136,11 @@ export function Sidebar({
       badgeTone: 'emerald',
     },
     {
+      id: 'auto-editor',
+      label: 'Auto-Editor',
+      icon: Film,
+    },
+    {
       id: 'settings',
       label: 'Configurações',
       icon: Settings,
@@ -146,9 +164,9 @@ export function Sidebar({
         </div>
         <div className="min-w-0">
           <h1 className="text-sm font-bold text-zinc-100 tracking-tight truncate">
-            TikTok Shop Studio
+            ShopFlow
           </h1>
-          <p className="text-[11px] text-zinc-500 truncate">Faceless Fashion Pipeline</p>
+          <p className="text-[11px] text-zinc-500 truncate">Viral Video Pipeline</p>
         </div>
       </div>
 

@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
 import type {
   AppSettings,
+  AutoEditorProgress,
   BaseModelMetadata,
+  ExtractFormatProgress,
   FlowWorkerState,
+  FormatSummary,
   ProductProject,
   ProductSummary,
   UpdateState,
@@ -12,6 +15,8 @@ import { Modal } from './components/Modal';
 import { Sidebar, type NavView } from './components/Sidebar';
 import { ToastStack, type ToastItem, type ToastType } from './components/Toast';
 import { UpdateBanner } from './components/UpdateBanner';
+import { AutoEditorPage } from './pages/AutoEditorPage';
+import { FormatsPage } from './pages/FormatsPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { NewProductPage } from './pages/NewProductPage';
 import { QueuePage } from './pages/QueuePage';
@@ -54,10 +59,14 @@ export function App() {
   const hasApi = typeof window !== 'undefined' && Boolean(window.studioApi);
 
   const [booting, setBooting] = useState(true);
-  const [appVersion, setAppVersion] = useState('0.1.0');
-  const [activeView, setActiveView] = useState<NavView>('models');
+  const [appVersion, setAppVersion] = useState('0.3.0');
+  const [activeView, setActiveView] = useState<NavView>('formats');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [baseModel, setBaseModel] = useState<BaseModelMetadata | null>(null);
+  const [formats, setFormats] = useState<FormatSummary[]>([]);
+  const [preselectedFormatSlug, setPreselectedFormatSlug] = useState<string | null>(null);
+  const [extractProgress, setExtractProgress] = useState<ExtractFormatProgress | null>(null);
+  const [editorProgress, setEditorProgress] = useState<AutoEditorProgress | null>(null);
   const [products, setProducts] = useState<ProductSummary[]>([]);
   const [activeProductSlug, setActiveProductSlug] = useState<string | null>(null);
   const [activeProject, setActiveProject] = useState<ProductProject | null>(null);
@@ -140,6 +149,22 @@ export function App() {
     return list;
   }, []);
 
+  const refreshFormats = useCallback(async () => {
+    if (!window.studioApi) return [];
+    try {
+      const list = await window.studioApi.listFormats();
+      setFormats(list);
+      return list;
+    } catch (err) {
+      notify(
+        'error',
+        'Erro ao carregar formatos',
+        err instanceof Error ? err.message : String(err)
+      );
+      return [];
+    }
+  }, [notify]);
+
   const loadProductBySlug = useCallback(
     async (slug: string | null) => {
       setActiveProductSlug(slug);
@@ -175,21 +200,30 @@ export function App() {
 
     async function bootstrap() {
       try {
-        const [ver, loadedSettings, loadedModel, loadedProducts, loadedWorker, loadedUpdate] =
-          await Promise.all([
-            window.studioApi.getAppVersion().catch(() => '0.1.0'),
-            window.studioApi.getSettings(),
-            window.studioApi.getBaseModel(),
-            window.studioApi.listProducts(),
-            window.studioApi.getFlowWorkerState(),
-            window.studioApi.getUpdateState(),
-          ]);
+        const [
+          ver,
+          loadedSettings,
+          loadedModel,
+          loadedFormats,
+          loadedProducts,
+          loadedWorker,
+          loadedUpdate,
+        ] = await Promise.all([
+          window.studioApi.getAppVersion().catch(() => '0.3.0'),
+          window.studioApi.getSettings(),
+          window.studioApi.getBaseModel(),
+          window.studioApi.listFormats().catch(() => [] as FormatSummary[]),
+          window.studioApi.listProducts(),
+          window.studioApi.getFlowWorkerState(),
+          window.studioApi.getUpdateState(),
+        ]);
 
         if (cancelled) return;
 
         setAppVersion(ver);
         setSettings(loadedSettings);
         setBaseModel(loadedModel);
+        setFormats(loadedFormats);
         setProducts(loadedProducts);
         setWorkerState(loadedWorker);
         setUpdateState(loadedUpdate);
@@ -203,7 +237,9 @@ export function App() {
           if (!cancelled) {
             setActiveProject(proj);
             await resolveMediaForProject(proj);
-            setActiveView('queue');
+            if (loadedFormats.length === 0) {
+              setActiveView('queue');
+            }
           }
         }
       } catch (err) {
@@ -237,11 +273,21 @@ export function App() {
       setUpdateState(nextUpdate);
     });
 
+    const unsubFormatExtract = window.studioApi.onFormatExtractProgress((progress) => {
+      setExtractProgress(progress);
+    });
+
+    const unsubEditorRender = window.studioApi.onEditorRenderProgress((progress) => {
+      setEditorProgress(progress);
+    });
+
     return () => {
       cancelled = true;
       unsubWorker();
       unsubProject();
       unsubUpdate();
+      unsubFormatExtract();
+      unsubEditorRender();
     };
   }, [hasApi, notify, refreshProductList, resolveMediaForProject]);
 
@@ -324,11 +370,13 @@ export function App() {
     const rootChanged = settings?.rootFolder !== updated.rootFolder;
     setSettings(updated);
     if (rootChanged) {
-      const [reloadedModel, reloadedProducts] = await Promise.all([
+      const [reloadedModel, reloadedProducts, reloadedFormats] = await Promise.all([
         window.studioApi.getBaseModel(),
         refreshProductList(),
+        refreshFormats(),
       ]);
       setBaseModel(reloadedModel);
+      setFormats(reloadedFormats);
       const nextSlug = reloadedProducts[0]?.slug ?? null;
       await loadProductBySlug(nextSlug);
     }
@@ -368,7 +416,7 @@ export function App() {
             <AlertTriangle className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-base font-bold text-zinc-100">TikTok Shop Studio</h1>
+            <h1 className="text-base font-bold text-zinc-100">ShopFlow</h1>
             <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
               A ponte nativa <span className="font-mono text-zinc-200">window.studioApi</span> não
               foi detectada. Execute o aplicativo pelo Electron (
@@ -389,7 +437,7 @@ export function App() {
         </div>
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" />
-          Carregando TikTok Shop Studio...
+          Carregando ShopFlow...
         </div>
       </div>
     );
@@ -409,6 +457,7 @@ export function App() {
         onSelectProduct={(slug) => void loadProductBySlug(slug)}
         onRequestDeleteProduct={(product) => setProductToDelete(product)}
         baseModel={baseModel}
+        formatsCount={formats.length}
         workerState={workerState}
         onConnectFlow={() => void handleConnectFlowFromSidebar()}
         onToggleBrowserVisibility={() => void handleToggleBrowserFromSidebar()}
@@ -427,6 +476,21 @@ export function App() {
             activeView === 'queue' ? 'overflow-hidden' : 'overflow-y-auto'
           }`}
         >
+          {activeView === 'formats' && (
+            <FormatsPage
+              formats={formats}
+              extractProgress={extractProgress}
+              onFormatsChanged={async () => {
+                await refreshFormats();
+              }}
+              onUseFormat={(slug) => {
+                setPreselectedFormatSlug(slug);
+                setActiveView('new-product');
+              }}
+              onNotify={notify}
+            />
+          )}
+
           {activeView === 'models' && (
             <ModelsPage
               baseModel={baseModel}
@@ -439,6 +503,9 @@ export function App() {
             <NewProductPage
               baseModel={baseModel}
               settings={settings}
+              formats={formats}
+              preselectedFormatSlug={preselectedFormatSlug}
+              onClearPreselectedFormat={() => setPreselectedFormatSlug(null)}
               onProductCreated={(proj) => void handleProductCreated(proj)}
               onNavigateToModels={() => setActiveView('models')}
               onNotify={notify}
@@ -481,6 +548,15 @@ export function App() {
               onProjectUpdated={handleLocalProjectUpdated}
               onNavigateToReview={() => setActiveView('review')}
               onNavigateToNewProduct={() => setActiveView('new-product')}
+              onOpenAutoEditor={() => setActiveView('auto-editor')}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'auto-editor' && (
+            <AutoEditorPage
+              activeProject={activeProject}
+              editorProgress={editorProgress}
               onNotify={notify}
             />
           )}

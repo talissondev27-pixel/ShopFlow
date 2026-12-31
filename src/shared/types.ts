@@ -171,6 +171,10 @@ export interface GenerationJob {
   videoDuration: VideoDuration;
   videoCustomAction: string;
   videoPrompt: string;
+  // Optional metadata populated when created from a saved Format Blueprint
+  sceneTitle?: string;
+  sceneOrder?: number;
+  targetCutDurationSec?: number;
   updatedAt: string;
 }
 
@@ -194,6 +198,9 @@ export interface ProductProject {
   takes: TakeType[];
   photos: ProductPhoto[];
   jobs: GenerationJob[];
+  formatSlug?: string;
+  formatName?: string;
+  scriptText?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -226,6 +233,164 @@ export interface CreateProductInput {
     label?: string;
   }>;
   maxRetries?: number;
+  formatSlug?: string;
+  scriptText?: string;
+}
+
+// ============================================================
+// Video Format Blueprints (Extrator & Biblioteca _FORMATOS/)
+// ============================================================
+
+export type FormatCategory =
+  | 'pov_produto'
+  | 'moda_faceless_multicor'
+  | 'espelho_continuo'
+  | 'custom';
+
+export const FORMAT_CATEGORY_LABELS: Record<FormatCategory, string> = {
+  pov_produto: 'POV Produto (Multi-Cena)',
+  moda_faceless_multicor: 'Moda Faceless Multi-Cor',
+  espelho_continuo: 'Espelho Faceless Contínuo',
+  custom: 'Customizado',
+};
+
+export interface FormatSceneTemplate {
+  id: string;
+  order: number;
+  role: string; // e.g. hook, uso, acionamento, resultado, unboxing, frente, perfil, costas, detalhe, espelho
+  title: string;
+  takeHint: TakeType;
+  targetDurationSec: number; // cut length in final edit (e.g. 1.2, 2.5, 8.0)
+  suggestedVeoDuration: VideoDuration;
+  cameraAngle: string;
+  settingTemplate: string;
+  handsAction: string;
+  motionDescription: string;
+  imagePromptTemplate: string; // supports {{PRODUCT}}, {{COLOR}}, {{FABRIC}}, {{EXTRAS}}
+  videoPromptTemplate: string; // Veo 3.1 Low Priority silent single-shot
+  sampleFrameRelativePath?: string; // e.g. _FORMATOS/<slug>/frames/scene-01.png
+  sampleFrameAbsolutePath?: string; // populated at read time
+}
+
+export interface VideoFormatBlueprint {
+  schemaVersion: number;
+  slug: string;
+  name: string;
+  category: FormatCategory;
+  description: string;
+  sourceVideoName?: string;
+  totalDurationSec: number;
+  cutRhythmSummary: string;
+  audioStyle: string;
+  scriptSkeleton: string;
+  captionStyle: string;
+  isBuiltin?: boolean;
+  scenes: FormatSceneTemplate[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FormatSummary {
+  slug: string;
+  name: string;
+  category: FormatCategory;
+  description: string;
+  scenesCount: number;
+  totalDurationSec: number;
+  isBuiltin?: boolean;
+  thumbnailPath?: string; // absolute path
+  updatedAt: string;
+}
+
+export interface ExtractFormatProgress {
+  stage: 'probing' | 'detecting_cuts' | 'extracting_frames' | 'analyzing_ai' | 'saving' | 'done' | 'error';
+  message: string;
+  percent: number;
+}
+
+// ============================================================
+// Auto-Editor (FFmpeg + Overlays inspirados no PersonaStudio)
+// ============================================================
+
+export interface EditorClipItem {
+  id: string;
+  sourcePath: string;
+  filename: string;
+  durationSec: number;
+  trimStartSec: number;
+  trimEndSec: number; // 0 or >= duration means full clip
+  speed: number; // 0.75..2.0
+  hasAudio: boolean;
+}
+
+export interface EditorTextOverlay {
+  enabled: boolean;
+  text: string;
+  position: 'top' | 'center' | 'bottom';
+  fontSize: number;
+  textColor: string;
+  bgColor: string;
+  bgOpacity: number; // 0..1
+  startSec: number;
+  endSec: number; // 0 means full video
+  pngDataUrl?: string; // optional pre-rendered 1080x1920 PNG (emoji support via Canvas)
+}
+
+export interface EditorCaptionsConfig {
+  enabled: boolean;
+  scriptText: string;
+  fontSize: number;
+  textColor: string;
+  outlineColor: string;
+  highlightColor: string;
+  position: 'bottom' | 'center' | 'top';
+  wordsPerChunk: number; // 2..5
+}
+
+export interface EditorArrowConfig {
+  enabled: boolean;
+  target: 'cart_left' | 'cart_right' | 'custom';
+  color: string;
+  size: number;
+  x: number; // in 1080x1920 space
+  y: number; // in 1080x1920 space
+  angle: number; // degrees
+  label: string;
+  startSec: number; // e.g. last 3s of video
+  blink: boolean;
+  pngDataUrl?: string; // optional pre-rendered 1080x1920 PNG from Canvas
+}
+
+export interface AutoEditorRenderRequest {
+  projectSlug?: string;
+  outputPath?: string;
+  clips: EditorClipItem[];
+  removeSilences: boolean;
+  silenceNoiseDb: number; // e.g. -35
+  silenceMinSec: number; // e.g. 0.45
+  voiceoverPath?: string;
+  voiceoverVolume: number; // 0..2
+  musicPath?: string;
+  musicVolume: number; // 0..1
+  keepClipAudio: boolean;
+  clipAudioVolume: number; // 0..2
+  textOverlay: EditorTextOverlay;
+  captions: EditorCaptionsConfig;
+  ctaArrow: EditorArrowConfig;
+}
+
+export interface AutoEditorProgress {
+  stage: 'preparing' | 'cutting_silences' | 'encoding_clips' | 'assembling' | 'done' | 'error';
+  message: string;
+  percent: number;
+  outputPath?: string;
+}
+
+export interface AutoEditorRenderResult {
+  outputPath: string;
+  durationSec: number;
+  sizeBytes: number;
+  cutsApplied: number;
 }
 
 // ============================================================
@@ -343,6 +508,8 @@ export interface StudioApi {
   getAppVersion: () => Promise<string>;
   pickFolder: (title?: string) => Promise<string | null>;
   pickImages: (options?: { multiple?: boolean; title?: string }) => Promise<FileDialogResult>;
+  pickVideos: (options?: { multiple?: boolean; title?: string }) => Promise<FileDialogResult>;
+  pickAudio: (options?: { title?: string }) => Promise<FileDialogResult>;
   openPath: (targetPath: string) => Promise<void>;
   copyToClipboard: (text: string) => Promise<void>;
   toMediaUrl: (absolutePath: string) => string;
@@ -433,10 +600,31 @@ export interface StudioApi {
   downloadUpdate: () => Promise<UpdateState>;
   installUpdate: () => Promise<void>;
 
+  // Format Extractor & Blueprint Library (_FORMATOS/)
+  listFormats: () => Promise<FormatSummary[]>;
+  getFormat: (slug: string) => Promise<VideoFormatBlueprint | null>;
+  saveFormat: (blueprint: VideoFormatBlueprint) => Promise<IpcResult<VideoFormatBlueprint>>;
+  deleteFormat: (slug: string) => Promise<IpcResult<boolean>>;
+  extractFormatFromVideo: (
+    videoPath: string,
+    customName?: string
+  ) => Promise<IpcResult<VideoFormatBlueprint>>;
+
+  // Auto-Editor (FFmpeg)
+  checkMediaTools: () => Promise<{ ffmpeg: boolean; ffprobe: boolean; ffmpegPath: string; ffprobePath: string }>;
+  probeVideoFile: (
+    filePath: string
+  ) => Promise<IpcResult<{ durationSec: number; width: number; height: number; fps: number; hasAudio: boolean }>>;
+  renderAutoEditorVideo: (
+    request: AutoEditorRenderRequest
+  ) => Promise<IpcResult<AutoEditorRenderResult>>;
+
   // Events
   onWorkerStateChange: (cb: (state: FlowWorkerState) => void) => () => void;
   onProjectUpdated: (cb: (project: ProductProject) => void) => () => void;
   onUpdateStateChange: (cb: (state: UpdateState) => void) => () => void;
+  onFormatExtractProgress: (cb: (progress: ExtractFormatProgress) => void) => () => void;
+  onEditorRenderProgress: (cb: (progress: AutoEditorProgress) => void) => () => void;
 }
 
 declare global {

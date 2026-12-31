@@ -1,8 +1,8 @@
 {
-  "name": "tiktok-shop-studio",
-  "version": "0.2.6",
-  "description": "Automação desktop Windows para produção de vídeos faceless de moda para TikTok Shop com Google Flow, Gemini Vision QA e prompts Veo 3.1.",
-  "author": "ShopFlow Studio",
+  "name": "shopflow",
+  "version": "0.3.0",
+  "description": "ShopFlow — Extrator de formatos TikTok Shop, geração automática no Google Flow, QA visual via Antigravity CLI, prompts Veo 3.1 e Auto-Editor FFmpeg.",
+  "author": "ShopFlow",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",

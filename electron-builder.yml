@@ -1,6 +1,6 @@
 appId: com.shopflow.tiktokshopstudio
-productName: TikTok Shop Studio
-copyright: Copyright © 2026 ShopFlow Studio
+productName: ShopFlow
+copyright: Copyright © 2026 ShopFlow
 directories:
   output: release
   buildResources: build
@@ -25,7 +25,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: TikTok Shop Studio
+  shortcutName: ShopFlow
 publish:
   provider: github
   owner: talissondev27-pixel

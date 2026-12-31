@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import type {
+  AutoEditorProgress,
+  ExtractFormatProgress,
   FlowWorkerState,
   ProductProject,
   StudioApi,
@@ -12,6 +14,8 @@ const studioApi: StudioApi = {
   getAppVersion: () => ipcRenderer.invoke('app:getVersion'),
   pickFolder: (title) => ipcRenderer.invoke('dialog:pickFolder', title),
   pickImages: (options) => ipcRenderer.invoke('dialog:pickImages', options),
+  pickVideos: (options) => ipcRenderer.invoke('dialog:pickVideos', options),
+  pickAudio: (options) => ipcRenderer.invoke('dialog:pickAudio', options),
   openPath: (targetPath) => ipcRenderer.invoke('shell:openPath', targetPath),
   copyToClipboard: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   toMediaUrl: (absolutePath: string) => {
@@ -76,6 +80,19 @@ const studioApi: StudioApi = {
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
 
+  // Format Extractor & Blueprint Library (_FORMATOS/)
+  listFormats: () => ipcRenderer.invoke('formats:list'),
+  getFormat: (slug) => ipcRenderer.invoke('formats:get', slug),
+  saveFormat: (blueprint) => ipcRenderer.invoke('formats:save', blueprint),
+  deleteFormat: (slug) => ipcRenderer.invoke('formats:delete', slug),
+  extractFormatFromVideo: (videoPath, customName) =>
+    ipcRenderer.invoke('formats:extract', videoPath, customName),
+
+  // Auto-Editor (FFmpeg)
+  checkMediaTools: () => ipcRenderer.invoke('editor:checkTools'),
+  probeVideoFile: (filePath) => ipcRenderer.invoke('editor:probeVideo', filePath),
+  renderAutoEditorVideo: (request) => ipcRenderer.invoke('editor:render', request),
+
   // Events
   onWorkerStateChange: (cb) => {
     const listener = (_event: IpcRendererEvent, state: FlowWorkerState) => cb(state);
@@ -96,6 +113,20 @@ const studioApi: StudioApi = {
     ipcRenderer.on('updater:state', listener);
     return () => {
       ipcRenderer.removeListener('updater:state', listener);
+    };
+  },
+  onFormatExtractProgress: (cb) => {
+    const listener = (_event: IpcRendererEvent, progress: ExtractFormatProgress) => cb(progress);
+    ipcRenderer.on('formats:extractProgress', listener);
+    return () => {
+      ipcRenderer.removeListener('formats:extractProgress', listener);
+    };
+  },
+  onEditorRenderProgress: (cb) => {
+    const listener = (_event: IpcRendererEvent, progress: AutoEditorProgress) => cb(progress);
+    ipcRenderer.on('editor:renderProgress', listener);
+    return () => {
+      ipcRenderer.removeListener('editor:renderProgress', listener);
     };
   },
 };

@@ -2,20 +2,25 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import {
   AlertTriangle,
   Check,
+  Clock,
   Copy,
   Eye,
   ImagePlus,
   Layers,
+  Loader2,
   Plus,
   Sparkles,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
   AppSettings,
   BaseModelMetadata,
+  FormatSummary,
   ProductProject,
   TakeType,
+  VideoFormatBlueprint,
 } from '@shared/types';
 import {
   TAKE_LABELS,
@@ -30,6 +35,9 @@ import type { ToastType } from '../components/Toast';
 interface NewProductPageProps {
   baseModel: BaseModelMetadata | null;
   settings: AppSettings | null;
+  formats?: FormatSummary[];
+  preselectedFormatSlug?: string | null;
+  onClearPreselectedFormat?: () => void;
   onProductCreated: (project: ProductProject) => void;
   onNavigateToModels: () => void;
   onNotify: (type: ToastType, title: string, description?: string) => void;
@@ -80,6 +88,9 @@ function basename(filePath: string): string {
 export function NewProductPage({
   baseModel,
   settings,
+  formats = [],
+  preselectedFormatSlug = null,
+  onClearPreselectedFormat,
   onProductCreated,
   onNavigateToModels,
   onNotify,
@@ -89,6 +100,7 @@ export function NewProductPage({
   const [fabricNotes, setFabricNotes] = useState('');
   const [settingDescription, setSettingDescription] = useState('');
   const [extraInstructions, setExtraInstructions] = useState('');
+  const [scriptText, setScriptText] = useState('');
   const [colors, setColors] = useState<string[]>(['Preto']);
   const [colorInput, setColorInput] = useState('');
   const [selectedTakes, setSelectedTakes] = useState<TakeType[]>([
@@ -99,6 +111,13 @@ export function NewProductPage({
   ]);
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [submitting, setSubmitting] = useState(false);
+
+  // Format Blueprint selector state
+  const [selectedFormatSlug, setSelectedFormatSlug] = useState<string>(
+    preselectedFormatSlug ?? ''
+  );
+  const [selectedFormat, setSelectedFormat] = useState<VideoFormatBlueprint | null>(null);
+  const [loadingFormat, setLoadingFormat] = useState(false);
 
   // Prompt preview modal state
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -114,12 +133,62 @@ export function NewProductPage({
     }
   }, [baseModel?.defaultSetting]);
 
-  const totalJobs = colors.length * selectedTakes.length;
+  useEffect(() => {
+    if (preselectedFormatSlug) {
+      setSelectedFormatSlug(preselectedFormatSlug);
+      onClearPreselectedFormat?.();
+    }
+  }, [preselectedFormatSlug, onClearPreselectedFormat]);
+
+  useEffect(() => {
+    if (!selectedFormatSlug) {
+      setSelectedFormat(null);
+      setLoadingFormat(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingFormat(true);
+    window.studioApi
+      .getFormat(selectedFormatSlug)
+      .then((bp) => {
+        if (cancelled) return;
+        setSelectedFormat(bp);
+        if (bp?.scriptSkeleton) {
+          setScriptText((prev) => (prev.trim() ? prev : bp.scriptSkeleton));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSelectedFormat(null);
+          onNotify(
+            'error',
+            'Erro ao carregar formato',
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingFormat(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFormatSlug, onNotify]);
+
+  const effectiveScenesCount = selectedFormat
+    ? selectedFormat.scenes.length
+    : selectedTakes.length;
+  const totalJobs = colors.length * effectiveScenesCount;
 
   const missingModelAngles = useMemo(() => {
-    const required = new Set(selectedTakes.map((t) => TAKE_TO_MODEL_ANGLE[t]));
+    const takesSource = selectedFormat
+      ? selectedFormat.scenes.map((s) => s.takeHint)
+      : selectedTakes;
+    const required = new Set(takesSource.map((t) => TAKE_TO_MODEL_ANGLE[t]));
     return Array.from(required).filter((angle) => !baseModel?.angles?.[angle]);
-  }, [selectedTakes, baseModel]);
+  }, [selectedFormat, selectedTakes, baseModel]);
 
   function addColorsFromRaw(raw: string) {
     const tokens = raw
@@ -254,8 +323,12 @@ export function NewProductPage({
       onNotify('warning', 'Adicione pelo menos 1 cor');
       return;
     }
-    if (selectedTakes.length === 0) {
+    if (!selectedFormatSlug && selectedTakes.length === 0) {
       onNotify('warning', 'Selecione pelo menos 1 take');
+      return;
+    }
+    if (selectedFormatSlug && (!selectedFormat || selectedFormat.scenes.length === 0)) {
+      onNotify('warning', 'Aguarde o carregamento do formato ou escolha outro');
       return;
     }
     if (photos.length === 0) {
@@ -278,6 +351,8 @@ export function NewProductPage({
           color: p.color || undefined,
         })),
         maxRetries: settings?.maxRetries,
+        formatSlug: selectedFormatSlug || undefined,
+        scriptText: scriptText.trim() || undefined,
       });
 
       if (!result.ok || !result.data) {
@@ -306,9 +381,12 @@ export function NewProductPage({
     Boolean(name.trim()) &&
     Boolean(category.trim()) &&
     colors.length > 0 &&
-    selectedTakes.length > 0 &&
+    (selectedFormatSlug
+      ? Boolean(selectedFormat && selectedFormat.scenes.length > 0)
+      : selectedTakes.length > 0) &&
     photos.length > 0 &&
-    !submitting;
+    !submitting &&
+    !loadingFormat;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-5 animate-studio-in pb-10">
@@ -327,9 +405,15 @@ export function NewProductPage({
             <span className="text-zinc-300">
               <strong className="text-zinc-100">{colors.length}</strong>{' '}
               {colors.length === 1 ? 'cor' : 'cores'} ×{' '}
-              <strong className="text-zinc-100">{selectedTakes.length}</strong>{' '}
-              {selectedTakes.length === 1 ? 'take' : 'takes'} ={' '}
-              <strong className="text-rose-300">{totalJobs} jobs</strong>
+              <strong className="text-zinc-100">{effectiveScenesCount}</strong>{' '}
+              {selectedFormat
+                ? effectiveScenesCount === 1
+                  ? 'cena do formato'
+                  : 'cenas do formato'
+                : effectiveScenesCount === 1
+                ? 'take'
+                : 'takes'}{' '}
+              = <strong className="text-rose-300">{totalJobs} jobs</strong>
             </span>
           </div>
 
@@ -363,6 +447,91 @@ export function NewProductPage({
           </button>
         </div>
       )}
+
+      {/* Format / Blueprint Selector */}
+      <section className="studio-card rounded-2xl p-5 border border-rose-500/25 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400">
+              <Wand2 className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                Formato / Blueprint (opcional)
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Aplique automaticamente a sequência de cenas, tempos de corte e prompts de um vídeo
+                viral salvo.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-[260px] flex-1 sm:flex-initial">
+            <select
+              value={selectedFormatSlug}
+              onChange={(e) => setSelectedFormatSlug(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl text-xs studio-input"
+            >
+              <option value="">Manual (escolher takes abaixo)</option>
+              {formats.map((f) => (
+                <option key={f.slug} value={f.slug}>
+                  {f.name} ({f.scenesCount} cenas · {f.totalDurationSec}s)
+                </option>
+              ))}
+            </select>
+            {selectedFormatSlug && (
+              <button
+                type="button"
+                onClick={() => setSelectedFormatSlug('')}
+                title="Voltar para modo Manual"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-100 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {loadingFormat && (
+          <div className="flex items-center gap-2 text-xs text-zinc-400 px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" />
+            Carregando cenas do blueprint...
+          </div>
+        )}
+
+        {selectedFormat && !loadingFormat && (
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-800/90 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-zinc-300 font-medium">
+                {selectedFormat.scenes.length} cena(s) ordenadas · Duração total:{' '}
+                <strong className="text-zinc-100">{selectedFormat.totalDurationSec}s</strong>
+              </span>
+              <span className="text-zinc-500">{selectedFormat.cutRhythmSummary}</span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {selectedFormat.scenes
+                .slice()
+                .sort((a, b) => a.order - b.order)
+                .map((scene) => (
+                  <div
+                    key={scene.id}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px]"
+                  >
+                    <span className="w-5 h-5 rounded-md bg-rose-500/20 text-rose-300 font-bold flex items-center justify-center text-[10px]">
+                      {scene.order}
+                    </span>
+                    <span className="text-zinc-100 font-medium">{scene.title}</span>
+                    <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono text-[10px]">
+                      <Clock className="w-2.5 h-2.5" />
+                      {scene.targetDurationSec}s
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Main 2-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -450,6 +619,30 @@ export function NewProductPage({
                   onChange={(e) => setExtraInstructions(e.target.value)}
                   placeholder="Ex: Preservar bolso lateral funcional, zíper dourado discreto e barra reta..."
                   className="w-full px-3 py-2 rounded-xl text-xs studio-input resize-none"
+                />
+              </label>
+
+              <label className="space-y-1.5 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-200">
+                    Roteiro (script para legendas / Auto-Editor)
+                  </span>
+                  {selectedFormat?.scriptSkeleton && (
+                    <button
+                      type="button"
+                      onClick={() => setScriptText(selectedFormat.scriptSkeleton)}
+                      className="text-[11px] text-rose-400 hover:text-rose-300 font-medium"
+                    >
+                      Usar esqueleto do formato
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={3}
+                  value={scriptText}
+                  onChange={(e) => setScriptText(e.target.value)}
+                  placeholder="Cole ou escreva a narração / legendas do vídeo. O Auto-Editor poderá puxar este texto automaticamente."
+                  className="w-full px-3 py-2 rounded-xl text-xs studio-input resize-y"
                 />
               </label>
             </div>
@@ -543,71 +736,130 @@ export function NewProductPage({
           <section className="studio-card rounded-2xl p-5 space-y-3.5">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                3. Takes por Cor <span className="text-rose-400">*</span>
+                3. {selectedFormat ? 'Cenas do Formato' : 'Takes por Cor'}{' '}
+                {!selectedFormat && <span className="text-rose-400">*</span>}
               </h3>
-              <div className="flex items-center gap-2 text-[11px]">
+              {!selectedFormat ? (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTakes([...TAKE_TYPES])}
+                    className="text-rose-400 hover:text-rose-300 font-medium"
+                  >
+                    Todos
+                  </button>
+                  <span className="text-zinc-700">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTakes(['frente', 'perfil', 'costas'])}
+                    className="text-zinc-400 hover:text-zinc-200"
+                  >
+                    Essenciais
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setSelectedTakes([...TAKE_TYPES])}
-                  className="text-rose-400 hover:text-rose-300 font-medium"
+                  onClick={() => setSelectedFormatSlug('')}
+                  className="text-[11px] text-rose-400 hover:text-rose-300 font-medium"
                 >
-                  Todos
+                  Alternar para Manual
                 </button>
-                <span className="text-zinc-700">·</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTakes(['frente', 'perfil', 'costas'])}
-                  className="text-zinc-400 hover:text-zinc-200"
-                >
-                  Essenciais
-                </button>
-              </div>
+              )}
             </div>
 
-            <div className="space-y-2">
-              {TAKE_TYPES.map((take) => {
-                const checked = selectedTakes.includes(take);
-                const angle = TAKE_TO_MODEL_ANGLE[take];
-                const hasModelAngle = Boolean(baseModel?.angles?.[angle]);
-
-                return (
-                  <label
-                    key={take}
-                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                      checked
-                        ? 'bg-rose-500/10 border-rose-500/35'
-                        : 'bg-zinc-950/50 border-zinc-800/80 hover:border-zinc-700'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleTake(take)}
-                      className="mt-0.5 accent-rose-500 rounded"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-zinc-100">
-                          {TAKE_LABELS[take]}
+            {selectedFormat ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-zinc-400">
+                  As cenas abaixo serão criadas automaticamente para cada cor usando os templates
+                  de <strong className="text-zinc-200">{selectedFormat.name}</strong>.
+                </p>
+                {selectedFormat.scenes
+                  .slice()
+                  .sort((a, b) => a.order - b.order)
+                  .map((scene) => {
+                    const angle = TAKE_TO_MODEL_ANGLE[scene.takeHint];
+                    const hasModelAngle = Boolean(baseModel?.angles?.[angle]);
+                    return (
+                      <div
+                        key={scene.id}
+                        className="flex items-start gap-2.5 p-2.5 rounded-xl bg-rose-500/8 border border-rose-500/25"
+                      >
+                        <span className="w-5 h-5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          {scene.order}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          <ModelAngleBadge angle={angle} size="xs" />
-                          {!hasModelAngle && (
-                            <span
-                              title="Ângulo da modelo base ausente"
-                              className="w-2 h-2 rounded-full bg-amber-400"
-                            />
-                          )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-zinc-100 truncate">
+                              {scene.title}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono">
+                                {scene.targetDurationSec}s
+                              </span>
+                              <ModelAngleBadge angle={angle} size="xs" />
+                              {!hasModelAngle && (
+                                <span
+                                  title="Ângulo da modelo base ausente"
+                                  className="w-2 h-2 rounded-full bg-amber-400"
+                                />
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                            {TAKE_LABELS[scene.takeHint]} · Veo {scene.suggestedVeoDuration}s
+                          </p>
                         </div>
                       </div>
-                      <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                        {TAKE_HINTS[take]}
-                      </p>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                    );
+                  })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {TAKE_TYPES.map((take) => {
+                  const checked = selectedTakes.includes(take);
+                  const angle = TAKE_TO_MODEL_ANGLE[take];
+                  const hasModelAngle = Boolean(baseModel?.angles?.[angle]);
+
+                  return (
+                    <label
+                      key={take}
+                      className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+                        checked
+                          ? 'bg-rose-500/10 border-rose-500/35'
+                          : 'bg-zinc-950/50 border-zinc-800/80 hover:border-zinc-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTake(take)}
+                        className="mt-0.5 accent-rose-500 rounded"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-zinc-100">
+                            {TAKE_LABELS[take]}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <ModelAngleBadge angle={angle} size="xs" />
+                            {!hasModelAngle && (
+                              <span
+                                title="Ângulo da modelo base ausente"
+                                className="w-2 h-2 rounded-full bg-amber-400"
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                          {TAKE_HINTS[take]}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Real Photos */}
