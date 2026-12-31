@@ -24,6 +24,7 @@ export interface FlowSelectorsConfig {
     captchaSelectors: string[];
   };
   workspace: {
+    dismissPopupButtons: string[];
     newProjectButton: string[];
     modeTabImage: string[];
     modelSelectorTrigger: string[];
@@ -439,6 +440,7 @@ export class FlowDriver {
         captchaSelectors: asStringArray(auth.captchaSelectors),
       },
       workspace: {
+        dismissPopupButtons: asStringArray(workspace.dismissPopupButtons),
         newProjectButton: asStringArray(workspace.newProjectButton),
         modeTabImage: asStringArray(workspace.modeTabImage),
         modelSelectorTrigger: asStringArray(workspace.modelSelectorTrigger),
@@ -723,23 +725,30 @@ export class FlowDriver {
 
     await this.assertSessionReady(config);
 
+    // Dismiss onboarding / announcement / cookie pop-ups on Flow home screen safely
+    // (never touches sign-in, password, or CAPTCHA dialogs).
+    await this.dismissPopups(page, config, onLog, signal);
+
     // Open New Project if prompt input isn't visible yet.
     const promptReady = await this.findFirstVisibleLocator(
       page,
       config.workspace.promptTextarea,
-      1000
+      1500
     );
     if (!promptReady) {
       const newProjectBtn = await this.findFirstVisibleLocator(
         page,
         config.workspace.newProjectButton,
-        Math.min(5000, config.timeouts.elementMs)
+        Math.min(6000, config.timeouts.elementMs)
       );
       if (newProjectBtn) {
         onLog?.('info', 'Abrindo novo projeto no Google Flow...');
         await newProjectBtn.click({ timeout: config.timeouts.elementMs });
         await abortableSleep(1800, signal);
         await this.assertSessionReady(config);
+        await this.dismissPopups(page, config, onLog, signal);
+      } else {
+        await this.logDomDiagnostics(page, onLog, 'Tela inicial sem campo de prompt ou botão Novo Projeto');
       }
     }
 
@@ -778,7 +787,7 @@ export class FlowDriver {
       'info',
       `Anexando referências na ordem exata: [1] ${path.basename(baseModelPath)} -> [2] ${path.basename(realPhotoPath)}...`
     );
-    await this.attachReferenceImages(page, config, baseModelPath, realPhotoPath, signal);
+    await this.attachReferenceImages(page, config, baseModelPath, realPhotoPath, signal, onLog);
 
     // Snapshot existing result image URLs and error banners before clicking Generate.
     const existingImageSrcs = await this.collectResultImageSrcs(page, config);
@@ -786,7 +795,7 @@ export class FlowDriver {
 
     // Fill prompt text.
     onLog?.('info', 'Preenchendo prompt de imagem no Google Flow...');
-    await this.fillPrompt(page, config, prompt, signal);
+    await this.fillPrompt(page, config, prompt, signal, onLog);
 
     throwIfAborted(signal);
     await this.assertSessionReady(config);
@@ -798,6 +807,7 @@ export class FlowDriver {
       config.timeouts.elementMs
     );
     if (!generateBtn) {
+      await this.logDomDiagnostics(page, onLog, 'Botão "Gerar" não encontrado');
       throw new Error(
         'Botão "Gerar" não encontrado no Google Flow. Ajuste `workspace.generateButton` em flow-selectors.json.'
       );
@@ -941,6 +951,131 @@ export class FlowDriver {
     }
   }
 
+  private async isAuthLikeDialogVisible(page: Page): Promise<boolean> {
+    try {
+      return (await page.evaluate(
+        `(() => {
+          const regex = /sign\\s*in|fazer\\s*login|log\\s*in|verify\\s*you\\s*are\\s*human|verifique\\s*que\\s*você|captcha|password|senha|two-step|2-step/i;
+          const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [aria-modal='true']"));
+          return dialogs.some((el) => {
+            const style = window.getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') return false;
+            const text = (el.textContent || '').slice(0, 800);
+            return regex.test(text);
+          });
+        })()`
+      )) as boolean;
+    } catch {
+      return false;
+    }
+  }
+
+  private async dismissPopups(
+    page: Page,
+    config: FlowSelectorsConfig,
+    onLog?: (level: FlowLogLevel, message: string) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const selectors = config.workspace.dismissPopupButtons;
+    if (selectors.length === 0) return;
+
+    const maxPasses = 5;
+    for (let pass = 0; pass < maxPasses; pass += 1) {
+      throwIfAborted(signal);
+      if (await this.isAuthLikeDialogVisible(page)) {
+        return;
+      }
+
+      let clicked = false;
+      for (const selector of selectors) {
+        try {
+          const loc = page.locator(selector).first();
+          if (await loc.isVisible({ timeout: 220 })) {
+            const label =
+              (await loc.getAttribute('aria-label').catch(() => null)) ||
+              ((await loc.innerText().catch(() => '')) || '').trim().slice(0, 40) ||
+              selector;
+            await loc.click({ timeout: 2500 });
+            onLog?.('info', `Pop-up/modal inicial fechado: "${label}".`);
+            clicked = true;
+            await abortableSleep(650, signal);
+            break;
+          }
+        } catch (error) {
+          if (error instanceof FlowAbortError) throw error;
+          // Try next selector.
+        }
+      }
+
+      if (!clicked) {
+        // One gentle Escape if a non-auth modal overlay is still blocking the screen.
+        const hasOpenDialog = await page
+          .locator("[role='dialog']:visible, [aria-modal='true']:visible")
+          .count()
+          .catch(() => 0);
+        if (hasOpenDialog > 0 && pass === 0 && !(await this.isAuthLikeDialogVisible(page))) {
+          await page.keyboard.press('Escape').catch(() => {});
+          onLog?.('info', 'Tecla Esc enviada para tentar fechar pop-up inicial do Google Flow.');
+          await abortableSleep(500, signal);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  private async logDomDiagnostics(
+    page: Page,
+    onLog: ((level: FlowLogLevel, message: string) => void) | undefined,
+    reason: string
+  ): Promise<void> {
+    if (!onLog) return;
+    try {
+      const info = await page.evaluate(
+        `(() => {
+          const isVisible = (el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const style = window.getComputedStyle(el);
+            return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+          };
+          const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [aria-modal='true']"))
+            .filter(isVisible)
+            .map((d) => {
+              const heading = d.querySelector('h1, h2, h3, [role="heading"]');
+              return (heading && heading.textContent ? heading.textContent : d.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+            })
+            .filter(Boolean)
+            .slice(0, 3);
+          const buttons = Array.from(document.querySelectorAll('button, [role="button"], a'))
+            .filter(isVisible)
+            .map((b) => {
+              const text = (b.textContent || '').trim().replace(/\\s+/g, ' ');
+              const aria = (b.getAttribute('aria-label') || '').trim();
+              return (text || aria).slice(0, 40);
+            })
+            .filter(Boolean);
+          return {
+            url: window.location.href,
+            title: document.title,
+            dialogs,
+            buttons: Array.from(new Set(buttons)).slice(0, 14),
+          };
+        })()`
+      ) as { url: string; title: string; dialogs: string[]; buttons: string[] };
+
+      onLog('warn', `Diagnóstico Flow (${reason}): URL=${info.url} | Título="${info.title}"`);
+      if (info.dialogs.length > 0) {
+        onLog('warn', `Pop-ups/diálogos abertos: ${info.dialogs.join(' || ')}`);
+      }
+      if (info.buttons.length > 0) {
+        onLog('warn', `Botões visíveis: ${info.buttons.join(' | ')}`);
+      }
+    } catch {
+      // Best-effort diagnostics only.
+    }
+  }
+
   private async isSelectorVisible(page: Page, selector: string, timeoutMs: number): Promise<boolean> {
     try {
       const loc = page.locator(selector).first();
@@ -1054,7 +1189,8 @@ export class FlowDriver {
     config: FlowSelectorsConfig,
     baseModelPath: string,
     realPhotoPath: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onLog?: (level: FlowLogLevel, message: string) => void
   ): Promise<void> {
     const filesInOrder = [baseModelPath, realPhotoPath];
 
@@ -1084,30 +1220,33 @@ export class FlowDriver {
       }
 
       // If input disappeared after 1st upload, use attachButton for 2nd image.
-      await this.attachViaButtonFileChooser(page, config, [realPhotoPath], signal);
+      await this.attachViaButtonFileChooser(page, config, [realPhotoPath], signal, onLog);
       return;
     }
 
     // Strategy B: Click attachButton and handle Playwright filechooser event.
-    await this.attachViaButtonFileChooser(page, config, filesInOrder, signal);
+    await this.attachViaButtonFileChooser(page, config, filesInOrder, signal, onLog);
   }
 
   private async attachViaButtonFileChooser(
     page: Page,
     config: FlowSelectorsConfig,
     files: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onLog?: (level: FlowLogLevel, message: string) => void
   ): Promise<void> {
     const remaining = [...files];
 
     while (remaining.length > 0) {
       throwIfAborted(signal);
+      await this.dismissPopups(page, config, onLog, signal);
       const attachBtn = await this.findFirstVisibleLocator(
         page,
         config.workspace.attachButton,
         config.timeouts.elementMs
       );
       if (!attachBtn) {
+        await this.logDomDiagnostics(page, onLog, 'Botão de anexar imagem não encontrado');
         throw new Error(
           'Botão de anexar imagem ou input de arquivo não encontrado no Google Flow. Ajuste `workspace.attachButton` / `workspace.fileInput` em flow-selectors.json.'
         );
@@ -1161,7 +1300,8 @@ export class FlowDriver {
     page: Page,
     config: FlowSelectorsConfig,
     prompt: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onLog?: (level: FlowLogLevel, message: string) => void
   ): Promise<void> {
     const promptInput = await this.findFirstVisibleLocator(
       page,
@@ -1169,6 +1309,7 @@ export class FlowDriver {
       config.timeouts.elementMs
     );
     if (!promptInput) {
+      await this.logDomDiagnostics(page, onLog, 'Campo de prompt não encontrado');
       throw new Error(
         'Campo de prompt não encontrado no Google Flow. Ajuste `workspace.promptTextarea` em flow-selectors.json.'
       );

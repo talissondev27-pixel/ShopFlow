@@ -151,6 +151,7 @@ describe('config/flow-selectors.json', () => {
     }
 
     const requiredWorkspaceKeys = [
+      'dismissPopupButtons',
       'newProjectButton',
       'modeTabImage',
       'modelSelectorTrigger',
