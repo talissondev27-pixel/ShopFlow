@@ -1,8 +1,11 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import type { BrowserContext, CDPSession, Download, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, CDPSession, Download, Locator, Page } from 'playwright-core';
 
 export interface FlowSelectorsConfig {
   $schema?: string;
@@ -223,22 +226,127 @@ function getKnownSystemBrowserPaths(): string[] {
   return candidates.filter((candidate) => candidate.length > 0 && fsSync.existsSync(candidate));
 }
 
+function findFreeLocalPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        server.close(() => reject(new Error('Não foi possível alocar porta local para o navegador.')));
+        return;
+      }
+      const { port } = addr;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForCdpEndpoint(
+  port: number,
+  child: ChildProcess,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<string> {
+  const endpointUrl = `http://127.0.0.1:${port}/json/version`;
+  const startedAt = Date.now();
+  let exitCode: number | null = null;
+  let exited = false;
+  let spawnError: Error | null = null;
+
+  const onExit = (code: number | null) => {
+    exited = true;
+    exitCode = code;
+  };
+  const onError = (err: Error) => {
+    spawnError = err;
+  };
+  child.once('exit', onExit);
+  child.once('error', onError);
+
+  try {
+    while (Date.now() - startedAt < timeoutMs) {
+      throwIfAborted(signal);
+      if (spawnError) throw spawnError;
+      if (exited) {
+        throw new Error(
+          `O navegador encerrou antes de aceitar conexão (código ${exitCode ?? 'desconhecido'}).`
+        );
+      }
+      try {
+        const res = await fetch(endpointUrl, { signal: AbortSignal.timeout(1000) });
+        if (res.ok) {
+          return `http://127.0.0.1:${port}`;
+        }
+      } catch {
+        // Browser is still starting up.
+      }
+      await abortableSleep(250, signal);
+    }
+    throw new Error('Tempo esgotado aguardando inicialização do navegador.');
+  } finally {
+    child.removeListener('exit', onExit);
+    child.removeListener('error', onError);
+  }
+}
+
+async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      child.removeListener('exit', onExit);
+      resolve(false);
+    }, timeoutMs);
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    child.once('exit', onExit);
+  });
+}
+
+function forceKillProcessTree(child: ChildProcess): void {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer.unref();
+    return;
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    // Already exited.
+  }
+}
+
+async function isProfileLikelyLocked(profileDir: string): Promise<boolean> {
+  const lockFile = path.join(profileDir, 'SingletonLock');
+  try {
+    await fs.access(lockFile);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function buildLaunchCandidates(customExecutablePath: string): LaunchCandidate[] {
   const trimmed = customExecutablePath.trim();
   if (trimmed.length > 0) {
     return [{ label: `executável configurado (${trimmed})`, executablePath: trimmed }];
   }
 
-  const list: LaunchCandidate[] = [
-    { label: 'Google Chrome (canal chrome)', channel: 'chrome' },
-    { label: 'Microsoft Edge (canal msedge)', channel: 'msedge' },
-  ];
-
+  const list: LaunchCandidate[] = [];
   for (const binPath of getKnownSystemBrowserPaths()) {
-    list.push({ label: `navegador detectado (${path.basename(binPath)})`, executablePath: binPath });
+    list.push({ label: `navegador do sistema (${path.basename(binPath)})`, executablePath: binPath });
   }
 
-  // Final fallback: bundled Playwright Chromium if installed.
+  // Fallback only if no system Chrome/Edge executable was found on disk.
+  list.push({ label: 'Google Chrome (canal chrome)', channel: 'chrome' });
+  list.push({ label: 'Microsoft Edge (canal msedge)', channel: 'msedge' });
   list.push({ label: 'Playwright Chromium integrado' });
   return list;
 }
@@ -257,10 +365,13 @@ function normalizeUrlOriginAndPath(rawUrl: string): { origin: string; pathname: 
 
 export class FlowDriver {
   private readonly options: FlowDriverOptions;
+  private browser: Browser | null = null;
+  private browserProcess: ChildProcess | null = null;
   private context: BrowserContext | null = null;
   private page: Page | null = null;
   private visible = false;
   private closingPromise: Promise<void> | null = null;
+  private closeNotified = false;
 
   constructor(options: FlowDriverOptions) {
     this.options = options;
@@ -375,18 +486,73 @@ export class FlowDriver {
 
       const candidates = buildLaunchCandidates(customExec);
       let launched: BrowserContext | null = null;
+      let launchedBrowser: Browser | null = null;
+      let launchedProcess: ChildProcess | null = null;
       let lastError: unknown = null;
 
       for (const candidate of candidates) {
         throwIfAborted(options?.signal);
         try {
+          if (candidate.executablePath) {
+            // Launch the user's real sandboxed Chrome/Edge directly (no --no-sandbox,
+            // no --enable-automation flags) and attach via the documented CDP endpoint.
+            log?.('info', `Abrindo ${candidate.label} com perfil persistente (modo seguro)...`);
+            const port = await findFreeLocalPort();
+            const args = [
+              `--user-data-dir=${profileDir}`,
+              `--remote-debugging-port=${port}`,
+              '--remote-debugging-address=127.0.0.1',
+              '--no-first-run',
+              '--no-default-browser-check',
+              '--window-size=1280,900',
+            ];
+            if (options?.startMinimized) {
+              args.push('--start-minimized');
+            }
+            if (options?.navigateToFlow !== false) {
+              args.push(targetUrl);
+            }
+
+            const child = spawn(candidate.executablePath, args, {
+              stdio: 'ignore',
+              windowsHide: false,
+            });
+            let cdpUrl: string;
+            try {
+              cdpUrl = await waitForCdpEndpoint(port, child, 20000, options?.signal);
+            } catch (startupErr) {
+              if (await isProfileLikelyLocked(profileDir)) {
+                forceKillProcessTree(child);
+                throw new Error(
+                  'O perfil do navegador Google Flow já está em uso por outra janela. Feche a janela aberta do Chrome/Edge deste perfil e tente novamente.'
+                );
+              }
+              forceKillProcessTree(child);
+              throw startupErr;
+            }
+
+            const browser = await chromium.connectOverCDP(cdpUrl, { timeout: 15000 });
+            const ctx = browser.contexts()[0];
+            if (!ctx) {
+              await browser.close().catch(() => {});
+              forceKillProcessTree(child);
+              throw new Error('Contexto padrão do navegador não disponível após conexão CDP.');
+            }
+
+            launchedBrowser = browser;
+            launchedProcess = child;
+            launched = ctx;
+            log?.('success', `Navegador iniciado em modo padrão seguro (${candidate.label}).`);
+            break;
+          }
+
           log?.('info', `Iniciando navegador persistente via ${candidate.label}...`);
           launched = await chromium.launchPersistentContext(profileDir, {
             headless: false,
+            chromiumSandbox: true,
             viewport: null,
             acceptDownloads: true,
             channel: candidate.channel,
-            executablePath: candidate.executablePath,
             args: ['--window-size=1280,900'],
           });
           log?.('success', `Navegador iniciado (${candidate.label}).`);
@@ -423,15 +589,31 @@ export class FlowDriver {
         );
       }
 
+      this.browser = launchedBrowser;
+      this.browserProcess = launchedProcess;
       this.context = launched;
-      this.visible = true;
+      this.visible = !options?.startMinimized;
+      this.closeNotified = false;
 
-      launched.on('close', () => {
+      const handleClosed = () => {
+        if (this.closeNotified) return;
+        this.closeNotified = true;
+        this.browser = null;
+        this.browserProcess = null;
         this.context = null;
         this.page = null;
         this.visible = false;
         this.options.onBrowserClosed?.();
-      });
+      };
+
+      if (launchedBrowser) {
+        launchedBrowser.on('disconnected', handleClosed);
+      } else {
+        launched.on('close', handleClosed);
+      }
+      if (launchedProcess) {
+        launchedProcess.once('exit', handleClosed);
+      }
     }
 
     const page = await this.ensurePage();
@@ -650,18 +832,44 @@ export class FlowDriver {
       return;
     }
 
+    const browser = this.browser;
+    const child = this.browserProcess;
     const ctx = this.context;
+    const activePage = this.page;
+    this.browser = null;
+    this.browserProcess = null;
     this.context = null;
     this.page = null;
     this.visible = false;
 
-    if (!ctx) return;
+    if (!ctx && !browser && !child) return;
 
     this.closingPromise = (async () => {
       try {
-        await ctx.close();
-      } catch {
-        // Ignore errors if browser was already terminated by user or OS.
+        if (browser && ctx) {
+          // Ask Chrome to close gracefully via CDP so cookies/session flush to disk.
+          try {
+            const page = activePage && !activePage.isClosed() ? activePage : ctx.pages()[0];
+            if (page) {
+              const cdp = await ctx.newCDPSession(page);
+              await cdp.send('Browser.close').catch(() => {});
+              await cdp.detach().catch(() => {});
+            }
+          } catch {
+            // Ignore CDP close errors.
+          }
+          await browser.close().catch(() => {});
+        } else if (ctx) {
+          await ctx.close().catch(() => {});
+        }
+
+        if (child) {
+          const exited = await waitForProcessExit(child, 2500);
+          if (!exited) {
+            forceKillProcessTree(child);
+            await waitForProcessExit(child, 1500);
+          }
+        }
       } finally {
         this.closingPromise = null;
       }
