@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+release/
+out/
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Browser automation profile / cookies / session
+flow-profile/
+**/flow-profile/
+
+# Local test workspaces & temp files
+.tmp/
+tmp/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/

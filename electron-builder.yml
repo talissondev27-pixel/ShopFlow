@@ -1,0 +1,33 @@
+appId: com.shopflow.tiktokshopstudio
+productName: TikTok Shop Studio
+copyright: Copyright © 2026 ShopFlow Studio
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: config
+    to: config
+    filter:
+      - '**/*'
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: '${productName}-Setup-${version}.${ext}'
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: TikTok Shop Studio
+publish:
+  provider: github
+  owner: talissondev27-pixel
+  repo: ShopFlow
+  releaseType: release

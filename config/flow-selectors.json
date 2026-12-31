@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0.0",
+  "description": "Seletores desacoplados do Google Flow para automação com playwright-core. Edite este arquivo caso a UI do Google Flow mude, sem precisar recompilar o aplicativo.",
+  "flowUrl": "https://labs.google/fx/tools/flow",
+  "timeouts": {
+    "navigationMs": 45000,
+    "elementMs": 15000,
+    "generationMs": 180000,
+    "pollIntervalMs": 2500
+  },
+  "auth": {
+    "signedOutUrlPatterns": [
+      "accounts.google.com/signin",
+      "accounts.google.com/v3/signin",
+      "accounts.google.com/ServiceLogin",
+      "accounts.google.com/challenge",
+      "consent.google.com"
+    ],
+    "signedOutSelectors": [
+      "a[href*='accounts.google.com']",
+      "button:has-text('Sign in')",
+      "button:has-text('Fazer login')",
+      "button:has-text('Get started')"
+    ],
+    "captchaSelectors": [
+      "iframe[src*='recaptcha']",
+      "iframe[src*='hcaptcha']",
+      "iframe[title*='challenge']",
+      "#captcha",
+      "[data-sitekey]",
+      "text=/verify you are human|verifique que você é humano|unusual traffic/i"
+    ]
+  },
+  "workspace": {
+    "newProjectButton": [
+      "button:has-text('New project')",
+      "button:has-text('Novo projeto')",
+      "[aria-label*='New project' i]",
+      "[aria-label*='Novo projeto' i]"
+    ],
+    "modeTabImage": [
+      "button:has-text('Images')",
+      "button:has-text('Image')",
+      "button:has-text('Imagens')",
+      "[role='tab']:has-text('Image')"
+    ],
+    "modelSelectorTrigger": [
+      "button:has-text('Nano Banana')",
+      "button:has-text('Imagen')",
+      "[aria-label*='model' i]",
+      "[aria-label*='modelo' i]"
+    ],
+    "modelOptionNanoBanana3": [
+      "[role='option']:has-text('Nano Banana 3')",
+      "[role='menuitem']:has-text('Nano Banana 3')",
+      "button:has-text('Nano Banana 3')",
+      "div:has-text('Nano Banana 3')"
+    ],
+    "aspectRatioTrigger": [
+      "button:has-text('9:16')",
+      "button:has-text('16:9')",
+      "button:has-text('1:1')",
+      "[aria-label*='aspect' i]",
+      "[aria-label*='proporção' i]"
+    ],
+    "aspectRatio916Option": [
+      "[role='option']:has-text('9:16')",
+      "[role='menuitem']:has-text('9:16')",
+      "button:has-text('9:16')"
+    ],
+    "attachButton": [
+      "button[aria-label*='upload' i]",
+      "button[aria-label*='attach' i]",
+      "button[aria-label*='add image' i]",
+      "button[aria-label*='anexar' i]",
+      "button:has-text('Add image')",
+      "button:has-text('Upload')"
+    ],
+    "fileInput": [
+      "input[type='file'][accept*='image']",
+      "input[type='file']"
+    ],
+    "promptTextarea": [
+      "textarea[placeholder*='describe' i]",
+      "textarea[placeholder*='prompt' i]",
+      "textarea[placeholder*='create' i]",
+      "div[contenteditable='true'][role='textbox']",
+      "textarea"
+    ],
+    "generateButton": [
+      "button[aria-label*='generate' i]",
+      "button[aria-label*='create' i]",
+      "button[aria-label*='send' i]",
+      "button:has-text('Generate')",
+      "button:has-text('Gerar')",
+      "button:has-text('Create')",
+      "button[type='submit']"
+    ],
+    "generatingIndicators": [
+      "[role='progressbar']",
+      "[aria-busy='true']",
+      "text=/generating|gerando|creating|criando/i"
+    ],
+    "resultImages": [
+      "main img[src^='https://']",
+      "main img[src^='blob:']",
+      "main img[src^='data:image']",
+      "[data-testid*='generated'] img",
+      "[data-testid*='result'] img",
+      "img[alt*='generated' i]"
+    ],
+    "downloadButton": [
+      "button[aria-label*='download' i]",
+      "button[aria-label*='baixar' i]",
+      "a[download]",
+      "button:has-text('Download')"
+    ],
+    "errorBanner": [
+      "[role='alert']",
+      "text=/policy|violat|couldn't generate|failed to generate|erro ao gerar|tente novamente/i"
+    ]
+  }
+}
