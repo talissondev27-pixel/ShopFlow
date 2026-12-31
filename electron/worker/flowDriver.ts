@@ -803,6 +803,7 @@ export class FlowDriver {
     await this.assertSessionReady(config);
 
     // Click Generate button.
+    await this.dismissOpenOverlays(page, signal);
     const generateBtn = await this.findFirstVisibleLocator(
       page,
       config.workspace.generateButton,
@@ -985,6 +986,36 @@ export class FlowDriver {
       )) as boolean;
     } catch {
       return false;
+    }
+  }
+
+  private async dismissOpenOverlays(page: Page, signal?: AbortSignal): Promise<void> {
+    if (await this.isAuthLikeDialogVisible(page)) return;
+    for (let i = 0; i < 3; i += 1) {
+      const hasOverlay = (await page
+        .evaluate(
+          `(() => {
+            const selectors = [
+              '.cdk-overlay-backdrop-showing',
+              '.mat-mdc-menu-panel',
+              "[role='menu']",
+              "button[aria-haspopup='menu'][aria-expanded='true']"
+            ];
+            return selectors.some((s) => {
+              const els = document.querySelectorAll(s);
+              return Array.from(els).some((el) => {
+                const r = el.getBoundingClientRect();
+                const st = window.getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+              });
+            });
+          })()`
+        )
+        .catch(() => false)) as boolean;
+
+      if (!hasOverlay) return;
+      await page.keyboard.press('Escape').catch(() => {});
+      await abortableSleep(280, signal);
     }
   }
 
@@ -1312,6 +1343,9 @@ export class FlowDriver {
 
       while (remaining.length > 0) {
         throwIfAborted(signal);
+        // Close any leftover Angular Material menu/backdrop (e.g. from the previous attachment).
+        await this.dismissOpenOverlays(page, signal);
+
         const attachBtn = await this.findFirstVisibleLocator(
           page,
           config.workspace.attachButton,
@@ -1356,6 +1390,7 @@ export class FlowDriver {
               if (nextFile) await revealedDirect.setInputFiles(nextFile);
             }
             await abortableSleep(1400, signal);
+            await this.dismissOpenOverlays(page, signal);
             continue;
           }
 
@@ -1385,7 +1420,8 @@ export class FlowDriver {
             'success',
             `Arquivo(s) anexado(s) silenciosamente: ${batch.map((f) => path.basename(f)).join(', ')}.`
           );
-          await abortableSleep(1600, signal);
+          await abortableSleep(1500, signal);
+          await this.dismissOpenOverlays(page, signal);
           continue;
         }
 
@@ -1439,6 +1475,7 @@ export class FlowDriver {
     }
 
     throwIfAborted(signal);
+    await this.dismissOpenOverlays(page, signal);
     await promptInput.click({ timeout: config.timeouts.elementMs });
 
     const isContentEditable = await promptInput
