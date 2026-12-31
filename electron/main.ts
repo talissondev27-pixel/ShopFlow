@@ -797,6 +797,49 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(
+    'jobs:clearQueue',
+    async (
+      _event,
+      slug: string,
+      mode: 'all' | 'failed_and_cancelled' = 'all'
+    ): Promise<IpcResult<ProductProject>> => {
+      try {
+        const workerState = flowWorker.getState();
+        if (
+          workerState.activeProjectSlug === slug &&
+          (workerState.status === 'running' ||
+            workerState.status === 'paused' ||
+            workerState.status === 'paused_auth' ||
+            workerState.status === 'stopping')
+        ) {
+          return {
+            ok: false,
+            error: 'Cancele ou aguarde a fila em execução antes de limpar os jobs.',
+          };
+        }
+
+        const rootFolder = preferences.getSettings().rootFolder;
+        const project = await getProduct(rootFolder, slug);
+        if (!project) {
+          return { ok: false, error: `Produto não encontrado: "${slug}".` };
+        }
+
+        project.jobs =
+          mode === 'failed_and_cancelled'
+            ? project.jobs.filter((job) => job.status !== 'failed' && job.status !== 'cancelled')
+            : [];
+        project.updatedAt = new Date().toISOString();
+
+        const saved = await saveProduct(rootFolder, project);
+        sendToRenderer('project:updated', saved);
+        return { ok: true, data: saved };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
   // ---- Flow Worker Control ----
   ipcMain.handle('worker:getState', () => flowWorker.getState());
   ipcMain.handle('worker:connectBrowser', () => flowWorker.connectBrowser());

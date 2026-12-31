@@ -582,6 +582,10 @@ export interface StudioApi {
     }
   ) => Promise<ProductProject>;
   exportVideoPrompts: (slug: string) => Promise<SaveTextResult>;
+  clearQueue: (
+    slug: string,
+    mode?: 'all' | 'failed_and_cancelled'
+  ) => Promise<IpcResult<ProductProject>>;
 
   // Flow Worker Control
   getFlowWorkerState: () => Promise<FlowWorkerState>;

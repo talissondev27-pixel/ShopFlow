@@ -62,6 +62,7 @@ const studioApi: StudioApi = {
   updateJobVideoConfig: (slug, jobId, patch) =>
     ipcRenderer.invoke('jobs:updateVideoConfig', slug, jobId, patch),
   exportVideoPrompts: (slug) => ipcRenderer.invoke('jobs:exportVideoPrompts', slug),
+  clearQueue: (slug, mode) => ipcRenderer.invoke('jobs:clearQueue', slug, mode),
 
   // Flow Worker Control
   getFlowWorkerState: () => ipcRenderer.invoke('worker:getState'),

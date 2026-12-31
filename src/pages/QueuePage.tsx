@@ -62,6 +62,8 @@ export function QueuePage({
   const [editingJob, setEditingJob] = useState<GenerationJob | null>(null);
   const [promptDraft, setPromptDraft] = useState('');
   const [savingPrompt, setSavingPrompt] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearingQueue, setClearingQueue] = useState(false);
   const logsEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -203,6 +205,31 @@ export function QueuePage({
       );
     } finally {
       setBusyAction(null);
+    }
+  }
+
+  async function handleClearQueue(mode: 'all' | 'failed_and_cancelled') {
+    setClearingQueue(true);
+    try {
+      const res = await window.studioApi.clearQueue(activeProject.slug, mode);
+      if (res.ok && res.data) {
+        onProjectUpdated(res.data);
+        setConfirmClearOpen(false);
+        onNotify(
+          'success',
+          mode === 'all' ? 'Fila limpa por completo' : 'Jobs falhos/cancelados removidos'
+        );
+      } else {
+        onNotify('error', 'Não foi possível limpar a fila', res.error);
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        'Erro ao limpar fila',
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setClearingQueue(false);
     }
   }
 
@@ -505,6 +532,24 @@ export function QueuePage({
               <Square className="w-3.5 h-3.5" />
               Cancelar
             </button>
+
+            <button
+              type="button"
+              disabled={
+                clearingQueue ||
+                stats.total === 0 ||
+                (isRunningThisProject &&
+                  (workerState.status === 'running' ||
+                    workerState.status === 'paused' ||
+                    workerState.status === 'paused_auth' ||
+                    workerState.status === 'stopping'))
+              }
+              onClick={() => setConfirmClearOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 disabled:opacity-40 border border-zinc-800 hover:border-rose-500/35 text-zinc-300 hover:text-rose-200 text-xs font-medium transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Limpar Fila
+            </button>
           </div>
 
           {/* Jobs Table */}
@@ -713,7 +758,7 @@ export function QueuePage({
             ? `Editar Prompt — ${editingJob.color} (${TAKE_LABELS[editingJob.take]})`
             : ''
         }
-        subtitle="Edite o prompt em inglês enviado ao Nano Banana 2 para este job específico."
+        subtitle="Edite o prompt em inglês enviado ao Nano Banana 3 para este job específico."
         size="lg"
         footer={
           <>
@@ -741,6 +786,49 @@ export function QueuePage({
           onChange={(e) => setPromptDraft(e.target.value)}
           className="w-full px-3.5 py-3 rounded-xl text-xs font-mono leading-relaxed studio-input resize-y"
         />
+      </Modal>
+
+      {/* Confirm Clear Queue Modal */}
+      <Modal
+        open={confirmClearOpen}
+        onClose={() => setConfirmClearOpen(false)}
+        title="Limpar fila de geração?"
+        subtitle={`Produto: ${activeProject.name}`}
+        size="sm"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(false)}
+              className="px-3.5 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors"
+            >
+              Voltar
+            </button>
+            {stats.failed + stats.cancelled > 0 && stats.failed + stats.cancelled < stats.total && (
+              <button
+                type="button"
+                disabled={clearingQueue}
+                onClick={() => void handleClearQueue('failed_and_cancelled')}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 transition-colors disabled:opacity-50"
+              >
+                Só falhos/cancelados ({stats.failed + stats.cancelled})
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={clearingQueue}
+              onClick={() => void handleClearQueue('all')}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white transition-colors disabled:opacity-50"
+            >
+              {clearingQueue ? 'Limpando...' : `Limpar tudo (${stats.total})`}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-xs text-zinc-300 leading-relaxed">
+          Isso remove os itens da fila deste produto no <span className="font-mono text-zinc-200">project.json</span>.
+          As fotos reais e arquivos já salvos na pasta continuam intactos no seu disco.
+        </p>
       </Modal>
     </div>
   );
