@@ -188,7 +188,10 @@
       "main img[src^='data:image']",
       "[data-testid*='generated'] img",
       "[data-testid*='result'] img",
-      "img[alt*='generated' i]"
+      "img[alt*='generated' i]",
+      "img[src^='https://']",
+      "img[src^='blob:']",
+      "img[src^='data:image']"
     ],
     "downloadButton": [
       "button[aria-label*='download' i]",

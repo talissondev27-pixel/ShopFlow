@@ -815,7 +815,20 @@ export class FlowDriver {
       );
     }
 
-    onLog?.('info', 'Disparando geração no Google Flow...');
+    const generateDesc = await generateBtn
+      .evaluate((el) => {
+        const node = el as unknown as {
+          tagName?: string;
+          getAttribute?: (name: string) => string | null;
+          textContent?: string | null;
+        };
+        const tag = (node.tagName ?? '').toLowerCase();
+        const aria = node.getAttribute?.('aria-label') ?? '';
+        const txt = (node.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30);
+        return `<${tag}> "${txt || aria}"`;
+      })
+      .catch(() => 'botão');
+    onLog?.('info', `Disparando geração no Google Flow (${generateDesc})...`);
     await generateBtn.click({ timeout: config.timeouts.elementMs });
 
     // Poll until a new result image finishes loading (or timeout / error / auth / abort).
@@ -1568,6 +1581,7 @@ export class FlowDriver {
       const freshLoaded = candidates.filter(
         (img) =>
           !existingImageSrcs.has(img.src) &&
+          !img.src.includes('googleusercontent.com/a/') &&
           img.complete &&
           img.naturalWidth >= 256 &&
           img.naturalHeight >= 256
@@ -1576,6 +1590,10 @@ export class FlowDriver {
       if (freshLoaded.length > 0) {
         const latest = freshLoaded[freshLoaded.length - 1];
         if (!generating || stableCandidateSrc === latest.src) {
+          onLog?.(
+            'success',
+            `Nova imagem detectada (${latest.naturalWidth}×${latest.naturalHeight}).`
+          );
           return latest;
         }
         stableCandidateSrc = latest.src;
@@ -1586,11 +1604,32 @@ export class FlowDriver {
       const now = Date.now();
       if (now - lastProgressLogAt >= 15000) {
         const elapsedSec = Math.round((now - startedAt) / 1000);
-        onLog?.('info', `Aguardando geração da imagem no Google Flow (${elapsedSec}s)...`);
+        onLog?.(
+          'info',
+          `Aguardando geração da imagem no Google Flow (${elapsedSec}s — imgs=${candidates.length}, novas=${freshLoaded.length}, gerando=${generating ? 'sim' : 'não'})...`
+        );
         lastProgressLogAt = now;
       }
 
       await abortableSleep(pollMs, signal);
+    }
+
+    await this.logDomDiagnostics(page, onLog, 'Timeout aguardando nova imagem gerada');
+    try {
+      const imgSummary = (await page.evaluate(
+        `(() => Array.from(document.querySelectorAll('img'))
+          .filter((i) => i.naturalWidth >= 120 || i.naturalHeight >= 120)
+          .slice(-8)
+          .map((i) => {
+            const s = i.currentSrc || i.src || '';
+            return i.naturalWidth + 'x' + i.naturalHeight + ' ' + s.slice(0, 48);
+          }))()`
+      )) as string[];
+      if (imgSummary.length > 0) {
+        onLog?.('warn', `Imagens >=120px visíveis: ${imgSummary.join(' | ')}`);
+      }
+    } catch {
+      // Best-effort diagnostics.
     }
 
     throw new Error(
