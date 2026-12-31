@@ -994,8 +994,17 @@ export class FlowDriver {
       let clicked = false;
       for (const selector of selectors) {
         try {
-          const loc = page.locator(selector).first();
-          if (await loc.isVisible({ timeout: 220 })) {
+          const group = page.locator(selector);
+          const count = Math.min(await group.count(), 10);
+          let loc: Locator | null = null;
+          for (let i = 0; i < count; i += 1) {
+            const candidate = group.nth(i);
+            if (await candidate.isVisible({ timeout: 150 }).catch(() => false)) {
+              loc = candidate;
+              break;
+            }
+          }
+          if (loc) {
             const label =
               (await loc.getAttribute('aria-label').catch(() => null)) ||
               ((await loc.innerText().catch(() => '')) || '').trim().slice(0, 40) ||
@@ -1083,8 +1092,14 @@ export class FlowDriver {
 
   private async isSelectorVisible(page: Page, selector: string, timeoutMs: number): Promise<boolean> {
     try {
-      const loc = page.locator(selector).first();
-      return await loc.isVisible({ timeout: timeoutMs });
+      const loc = page.locator(selector);
+      const count = Math.min(await loc.count(), 10);
+      for (let i = 0; i < count; i += 1) {
+        if (await loc.nth(i).isVisible({ timeout: Math.min(250, timeoutMs) }).catch(() => false)) {
+          return true;
+        }
+      }
+      return false;
     } catch {
       return false;
     }
@@ -1101,9 +1116,13 @@ export class FlowDriver {
     while (true) {
       for (const selector of selectors) {
         try {
-          const locator = page.locator(selector).first();
-          if (await locator.isVisible({ timeout: 250 })) {
-            return locator;
+          const locator = page.locator(selector);
+          const count = Math.min(await locator.count(), 15);
+          for (let i = 0; i < count; i += 1) {
+            const candidate = locator.nth(i);
+            if (await candidate.isVisible({ timeout: 150 }).catch(() => false)) {
+              return candidate;
+            }
           }
         } catch {
           // Try next candidate selector.
@@ -1256,6 +1275,21 @@ export class FlowDriver {
           'Botão de anexar imagem ou input de arquivo não encontrado no Google Flow. Ajuste `workspace.attachButton` / `workspace.fileInput` em flow-selectors.json.'
         );
       }
+
+      const attachDesc = await attachBtn
+        .evaluate((el) => {
+          const node = el as unknown as {
+            tagName?: string;
+            getAttribute?: (name: string) => string | null;
+            textContent?: string | null;
+          };
+          const tag = (node.tagName ?? '').toLowerCase();
+          const aria = node.getAttribute?.('aria-label') ?? '';
+          const txt = (node.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30);
+          return `<${tag}> "${txt || aria}"`;
+        })
+        .catch(() => 'botão');
+      onLog?.('info', `Clicando em anexar referência (${attachDesc})...`);
 
       const chooserPromise = page
         .waitForEvent('filechooser', { timeout: 2500 })
