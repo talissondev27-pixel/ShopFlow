@@ -17,11 +17,22 @@
       "accounts.google.com/challenge",
       "consent.google.com"
     ],
+    "signedInSelectors": [
+      "[aria-label*='Conta do Google' i]",
+      "[aria-label*='Google Account' i]",
+      "a[href*='SignOutOptions']",
+      "button:has-text('Projetos')",
+      "button:has-text('Projects')"
+    ],
     "signedOutSelectors": [
-      "a[href*='accounts.google.com']",
+      "a[href*='accounts.google.com/ServiceLogin']",
+      "a[href*='accounts.google.com/signin']",
+      "a[href*='accounts.google.com/v3/signin']",
+      "a[href*='accounts.google.com/InteractiveLogin']",
       "button:has-text('Sign in')",
       "button:has-text('Fazer login')",
-      "button:has-text('Get started')"
+      "a:has-text('Sign in')",
+      "a:has-text('Fazer login')"
     ],
     "captchaSelectors": [
       "iframe[src*='recaptcha']",
@@ -156,10 +167,15 @@
       "input[type='file']"
     ],
     "promptTextarea": [
+      "textarea[placeholder*='crie' i]",
+      "textarea[placeholder*='anúncio' i]",
+      "textarea[placeholder*='moodboard' i]",
       "textarea[placeholder*='describe' i]",
       "textarea[placeholder*='prompt' i]",
       "textarea[placeholder*='create' i]",
+      "input[placeholder*='crie' i]",
       "div[contenteditable='true'][role='textbox']",
+      "div[contenteditable='true']",
       "textarea"
     ],
     "generateButton": [

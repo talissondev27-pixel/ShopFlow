@@ -20,6 +20,7 @@ export interface FlowSelectorsConfig {
   };
   auth: {
     signedOutUrlPatterns: string[];
+    signedInSelectors?: string[];
     signedOutSelectors: string[];
     captchaSelectors: string[];
   };
@@ -437,6 +438,7 @@ export class FlowDriver {
       },
       auth: {
         signedOutUrlPatterns: asStringArray(auth.signedOutUrlPatterns),
+        signedInSelectors: asStringArray(auth.signedInSelectors),
         signedOutSelectors: asStringArray(auth.signedOutSelectors),
         captchaSelectors: asStringArray(auth.captchaSelectors),
       },
@@ -679,16 +681,29 @@ export class FlowDriver {
       }
     }
 
-    // 3. Check signed-out UI selectors, avoiding false positives when Flow workspace is already active.
-    const workspaceReady =
-      (await this.findFirstVisibleLocator(page, config.workspace.promptTextarea, 300)) !== null ||
+    // 3. Check clear signed-in signals (Google account avatar, SignOutOptions, or active workspace).
+    const signedInSelectors =
+      config.auth.signedInSelectors && config.auth.signedInSelectors.length > 0
+        ? config.auth.signedInSelectors
+        : [
+            "[aria-label*='Conta do Google' i]",
+            "[aria-label*='Google Account' i]",
+            "a[href*='SignOutOptions']",
+          ];
+
+    const isSignedIn =
+      (await this.findFirstVisibleLocator(page, signedInSelectors, 400)) !== null ||
+      (await this.findFirstVisibleLocator(page, config.workspace.promptTextarea, 400)) !== null ||
       (await this.findFirstVisibleLocator(page, config.workspace.newProjectButton, 300)) !== null;
 
-    if (!workspaceReady) {
-      for (const selector of config.auth.signedOutSelectors) {
-        if (await this.isSelectorVisible(page, selector, 400)) {
-          return 'signed_out';
-        }
+    if (isSignedIn) {
+      return 'ok';
+    }
+
+    // 4. Only check explicit sign-in buttons/links when no signed-in signal is visible.
+    for (const selector of config.auth.signedOutSelectors) {
+      if (await this.isSelectorVisible(page, selector, 350)) {
+        return 'signed_out';
       }
     }
 
@@ -964,7 +979,12 @@ export class FlowDriver {
   }
 
   private async assertSessionReady(config: FlowSelectorsConfig): Promise<void> {
-    const status = await this.checkSessionAndChallenge(config);
+    let status = await this.checkSessionAndChallenge(config);
+    if (status === 'signed_out') {
+      // Allow Flow SPA a brief moment to hydrate avatar/composer before declaring signed_out.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      status = await this.checkSessionAndChallenge(config);
+    }
     if (status === 'signed_out' || status === 'captcha') {
       throw new FlowAuthRequiredError(status);
     }

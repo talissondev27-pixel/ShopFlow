@@ -68,6 +68,9 @@ import { createAppUpdater } from './updater/autoUpdater';
 import type { AppUpdaterController } from './updater/autoUpdater';
 import { FlowWorker } from './worker/flowWorker';
 
+// Pin userData to a fixed folder so future renames never disconnect flow-profile or wipe preferences.
+app.setPath('userData', path.join(app.getPath('appData'), 'shopflow'));
+
 // Register studio-media:// as a privileged scheme before app is ready.
 protocol.registerSchemesAsPrivileged([
   {
