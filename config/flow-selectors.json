@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "version": "1.0.0",
   "description": "Seletores desacoplados do Google Flow para automação com playwright-core. Edite este arquivo caso a UI do Google Flow mude, sem precisar recompilar o aplicativo.",
-  "flowUrl": "https://labs.google/fx/tools/flow",
+  "flowUrl": "https://flow.google.com/",
   "timeouts": {
     "navigationMs": 45000,
     "elementMs": 15000,
@@ -66,7 +66,9 @@
       "button:has-text('Dismiss')",
       "button:has-text('Dispensar')",
       "button:has-text('Skip tour')",
-      "button:has-text('Pular tutorial')"
+      "button:has-text('Pular tutorial')",
+      "button:has(span:text-is('close'))",
+      "button:text-is('close')"
     ],
     "newProjectButton": [
       "button:has-text('New project')",
@@ -118,10 +120,31 @@
       "button[aria-label*='reference' i]",
       "button[aria-label*='referência' i]",
       "button[aria-label*='anexar' i]",
+      "button[aria-label*='adicionar' i]",
+      "button:has(span:text-is('add'))",
+      "button:has(i:text-is('add'))",
+      "button:text-is('add')",
+      "button:has-text('add_2')",
       "button:has-text('Add image')",
       "button:has-text('Adicionar imagem')",
       "button:has-text('Upload')",
       "button:has-text('Adicionar')"
+    ],
+    "uploadMenuOption": [
+      "[role='menuitem']:has-text('Upload')",
+      "[role='menuitem']:has-text('Fazer upload')",
+      "[role='menuitem']:has-text('Enviar')",
+      "[role='menuitem']:has-text('Adicionar imagem')",
+      "[role='menuitem']:has-text('Add image')",
+      "button:has-text('Fazer upload')",
+      "button:has-text('Upload image')",
+      "button:has-text('Upload media')",
+      "button:has-text('Enviar imagem')",
+      "button:has-text('Upload')",
+      "button:has(span:text-is('upload'))",
+      "button:has(span:text-is('file_upload'))",
+      "label:has-text('Upload')",
+      "label:has-text('Fazer upload')"
     ],
     "fileInput": [
       "input[type='file'][accept*='image']",
@@ -136,8 +159,14 @@
     ],
     "generateButton": [
       "button[aria-label*='generate' i]",
+      "button[aria-label*='gerar' i]",
       "button[aria-label*='create' i]",
       "button[aria-label*='send' i]",
+      "button[aria-label*='submit' i]",
+      "button[aria-label*='enviar' i]",
+      "button:has(span:text-is('arrow_forward'))",
+      "button:has(i:text-is('arrow_forward'))",
+      "button:text-is('arrow_forward')",
       "button:has-text('Generate')",
       "button:has-text('Gerar')",
       "button:has-text('Create')",
@@ -159,8 +188,11 @@
     "downloadButton": [
       "button[aria-label*='download' i]",
       "button[aria-label*='baixar' i]",
+      "button:has(span:text-is('download'))",
+      "button:has(i:text-is('download'))",
       "a[download]",
-      "button:has-text('Download')"
+      "button:has-text('Download')",
+      "button:has-text('Baixar')"
     ],
     "errorBanner": [
       "[role='alert']",

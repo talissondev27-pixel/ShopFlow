@@ -32,6 +32,7 @@ export interface FlowSelectorsConfig {
     aspectRatioTrigger: string[];
     aspectRatio916Option: string[];
     attachButton: string[];
+    uploadMenuOption: string[];
     fileInput: string[];
     promptTextarea: string[];
     generateButton: string[];
@@ -448,6 +449,7 @@ export class FlowDriver {
         aspectRatioTrigger: asStringArray(workspace.aspectRatioTrigger),
         aspectRatio916Option: asStringArray(workspace.aspectRatio916Option),
         attachButton: asStringArray(workspace.attachButton),
+        uploadMenuOption: asStringArray(workspace.uploadMenuOption),
         fileInput: asStringArray(workspace.fileInput),
         promptTextarea: asStringArray(workspace.promptTextarea),
         generateButton: asStringArray(workspace.generateButton),
@@ -901,7 +903,10 @@ export class FlowDriver {
     const cur = normalizeUrlOriginAndPath(currentUrl);
     const tgt = normalizeUrlOriginAndPath(targetUrl);
     if (!cur || !tgt) return false;
-    return cur.origin === tgt.origin;
+    if (cur.origin === tgt.origin) return true;
+    // labs.google/fx/tools/flow redirects to flow.google.com — treat both as the same Flow app.
+    const flowHosts = ['https://flow.google.com', 'https://labs.google'];
+    return flowHosts.includes(cur.origin) && flowHosts.includes(tgt.origin);
   }
 
   private async ensurePage(): Promise<Page> {
@@ -1253,11 +1258,42 @@ export class FlowDriver {
       }
 
       const chooserPromise = page
-        .waitForEvent('filechooser', { timeout: Math.min(8000, config.timeouts.elementMs) })
+        .waitForEvent('filechooser', { timeout: 2500 })
         .catch(() => null);
 
       await attachBtn.click({ timeout: config.timeouts.elementMs });
-      const chooser = await chooserPromise;
+      let chooser = await chooserPromise;
+
+      if (!chooser) {
+        // Check if clicking attachBtn revealed a submenu option (e.g. "Upload" / "Fazer upload").
+        const revealedDirect = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
+        if (revealedDirect) {
+          const supportsMultiple = await revealedDirect
+            .evaluate((el) => Boolean((el as unknown as { multiple?: boolean }).multiple))
+            .catch(() => false);
+          if (supportsMultiple && remaining.length > 1) {
+            await revealedDirect.setInputFiles(remaining.splice(0, remaining.length));
+          } else {
+            const nextFile = remaining.shift();
+            if (nextFile) await revealedDirect.setInputFiles(nextFile);
+          }
+          await abortableSleep(1400, signal);
+          continue;
+        }
+
+        const menuOption =
+          config.workspace.uploadMenuOption.length > 0
+            ? await this.findFirstVisibleLocator(page, config.workspace.uploadMenuOption, 2500)
+            : null;
+        if (menuOption) {
+          onLog?.('info', 'Abrindo opção de upload no menu de anexos do Flow...');
+          const menuChooserPromise = page
+            .waitForEvent('filechooser', { timeout: Math.min(8000, config.timeouts.elementMs) })
+            .catch(() => null);
+          await menuOption.click({ timeout: 5000 });
+          chooser = await menuChooserPromise;
+        }
+      }
 
       if (chooser) {
         if (chooser.isMultiple() && remaining.length > 1) {
@@ -1272,9 +1308,10 @@ export class FlowDriver {
         continue;
       }
 
-      // Clicking attachButton may have revealed a hidden file input dynamically.
+      // Clicking attachButton/menuOption may have revealed a hidden file input dynamically.
       const revealedInput = await this.findFirstAttachedLocator(page, config.workspace.fileInput);
       if (!revealedInput) {
+        await this.logDomDiagnostics(page, onLog, 'Menu após clicar em anexar imagem');
         throw new Error(
           'Nenhum seletor de arquivos foi acionado ao clicar em anexar imagem no Google Flow. Ajuste `flow-selectors.json`.'
         );

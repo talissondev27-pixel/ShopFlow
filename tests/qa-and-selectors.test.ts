@@ -132,7 +132,7 @@ describe('config/flow-selectors.json', () => {
     assert.equal(typeof config.flowUrl, 'string');
     const parsedUrl = new URL(config.flowUrl as string);
     assert.equal(parsedUrl.protocol, 'https:');
-    assert.match(parsedUrl.hostname, /labs\.google$/);
+    assert.match(parsedUrl.hostname, /(flow\.google\.com|labs\.google)$/);
 
     const timeouts = config.timeouts as Record<string, unknown>;
     for (const key of ['navigationMs', 'elementMs', 'generationMs', 'pollIntervalMs']) {
@@ -159,6 +159,7 @@ describe('config/flow-selectors.json', () => {
       'aspectRatioTrigger',
       'aspectRatio916Option',
       'attachButton',
+      'uploadMenuOption',
       'fileInput',
       'promptTextarea',
       'generateButton',
