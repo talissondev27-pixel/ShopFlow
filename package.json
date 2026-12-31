@@ -1,6 +1,6 @@
 {
   "name": "shopflow",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "ShopFlow — Extrator de formatos TikTok Shop, geração automática no Google Flow, QA visual via Antigravity CLI, prompts Veo 3.1 e Auto-Editor FFmpeg.",
   "author": "ShopFlow",
   "private": true,

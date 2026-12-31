@@ -77,10 +77,7 @@
       "button:has-text('Dismiss')",
       "button:has-text('Dispensar')",
       "button:has-text('Skip tour')",
-      "button:has-text('Pular tutorial')",
-      "button:has(:text-is('close'))",
-      "[role='button']:has(:text-is('close'))",
-      "button:text-is('close')"
+      "button:has-text('Pular tutorial')"
     ],
     "newProjectButton": [
       "button:has-text('New project')",
@@ -113,6 +110,8 @@
       "div:has-text('Nano Banana 3')"
     ],
     "aspectRatioTrigger": [
+      "button:has-text('Proporção')",
+      "button:has-text('aspect_ratio')",
       "button:has-text('9:16')",
       "button:has-text('16:9')",
       "button:has-text('1:1')",
@@ -125,6 +124,11 @@
       "button:has-text('9:16')"
     ],
     "attachButton": [
+      "button:has-text('Adicione uma referência')",
+      "[role='button']:has-text('Adicione uma referência')",
+      "button:has-text('Add a reference')",
+      "[role='button']:has-text('Add a reference')",
+      "button:has-text('Add reference')",
       "button[aria-label*='upload' i]",
       "button[aria-label*='attach' i]",
       "button[aria-label*='add image' i]",
@@ -132,7 +136,6 @@
       "button[aria-label*='reference' i]",
       "button[aria-label*='referência' i]",
       "button[aria-label*='anexar' i]",
-      "button[aria-label*='adicionar' i]",
       "button:has(:text-is('add'))",
       "[role='button']:has(:text-is('add'))",
       "button:has(:text-is('add_2'))",
@@ -141,8 +144,7 @@
       "[role='button']:has(:text-is('add_photo_alternate'))",
       "button:has-text('Add image')",
       "button:has-text('Adicionar imagem')",
-      "button:has-text('Upload')",
-      "button:has-text('Adicionar')"
+      "button:has-text('Upload')"
     ],
     "uploadMenuOption": [
       "[role='menuitem']:has-text('Upload')",
@@ -179,18 +181,15 @@
       "textarea"
     ],
     "generateButton": [
-      "button[aria-label*='generate' i]",
-      "button[aria-label*='gerar' i]",
-      "button[aria-label*='create' i]",
-      "button[aria-label*='send' i]",
-      "button[aria-label*='submit' i]",
-      "button[aria-label*='enviar' i]",
       "button:has(:text-is('arrow_forward'))",
       "[role='button']:has(:text-is('arrow_forward'))",
+      "button[aria-label*='enviar comando' i]",
+      "button[aria-label*='submit prompt' i]",
+      "button[aria-label*='generate' i]",
+      "button[aria-label*='gerar' i]",
       "button:has(:text-is('send'))",
       "button:has-text('Generate')",
       "button:has-text('Gerar')",
-      "button:has-text('Create')",
       "button[type='submit']"
     ],
     "generatingIndicators": [

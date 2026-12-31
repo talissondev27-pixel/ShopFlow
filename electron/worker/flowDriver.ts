@@ -1069,10 +1069,13 @@ export class FlowDriver {
             }
           }
           if (loc) {
-            const label =
-              (await loc.getAttribute('aria-label').catch(() => null)) ||
-              ((await loc.innerText().catch(() => '')) || '').trim().slice(0, 40) ||
-              selector;
+            const aria = (await loc.getAttribute('aria-label').catch(() => null)) ?? '';
+            const inner = ((await loc.innerText().catch(() => '')) || '').trim();
+            const label = (aria || inner || selector).slice(0, 40);
+            // Never dismiss uploaded reference chips or prompt-clear controls!
+            if (/remover|apagar|delete|remove|limpar|clear/i.test(`${aria} ${inner}`)) {
+              continue;
+            }
             await loc.click({ timeout: 2500 });
             onLog?.('info', `Pop-up/modal inicial fechado: "${label}".`);
             clicked = true;
@@ -1172,7 +1175,8 @@ export class FlowDriver {
   private async findFirstVisibleLocator(
     page: Page,
     selectors: string[],
-    totalTimeoutMs: number
+    totalTimeoutMs: number,
+    excludeTextPattern?: RegExp
   ): Promise<Locator | null> {
     if (selectors.length === 0) return null;
     const deadline = Date.now() + Math.max(250, totalTimeoutMs);
@@ -1184,9 +1188,24 @@ export class FlowDriver {
           const count = Math.min(await locator.count(), 15);
           for (let i = 0; i < count; i += 1) {
             const candidate = locator.nth(i);
-            if (await candidate.isVisible({ timeout: 150 }).catch(() => false)) {
-              return candidate;
+            if (!(await candidate.isVisible({ timeout: 150 }).catch(() => false))) {
+              continue;
             }
+            if (excludeTextPattern) {
+              const info = await candidate
+                .evaluate((el) => {
+                  const n = el as unknown as {
+                    textContent?: string | null;
+                    getAttribute?: (k: string) => string | null;
+                  };
+                  return `${n.getAttribute?.('aria-label') ?? ''} ${n.textContent ?? ''}`;
+                })
+                .catch(() => '');
+              if (excludeTextPattern.test(info)) {
+                continue;
+              }
+            }
+            return candidate;
           }
         } catch {
           // Try next candidate selector.
@@ -1369,7 +1388,8 @@ export class FlowDriver {
         const attachBtn = await this.findFirstVisibleLocator(
           page,
           config.workspace.attachButton,
-          config.timeouts.elementMs
+          config.timeouts.elementMs,
+          /destino do projeto|project destination|novo projeto|new project/i
         );
         if (!attachBtn) {
           await this.logDomDiagnostics(page, onLog, 'Botão de anexar imagem não encontrado');
