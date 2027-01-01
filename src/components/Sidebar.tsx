@@ -27,6 +27,7 @@ import { MediaImage } from './MediaImage';
 
 export type NavView =
   | 'formats'
+  | 'prompt-generator'
   | 'models'
   | 'new-product'
   | 'queue'
@@ -101,6 +102,12 @@ export function Sidebar({
       icon: Wand2,
       badge: formatsCount > 0 ? String(formatsCount) : undefined,
       badgeTone: 'neutral',
+    },
+    {
+      id: 'prompt-generator',
+      label: 'Gerador de Prompts',
+      icon: Sparkles,
+      badgeTone: 'rose',
     },
     {
       id: 'models',

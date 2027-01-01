@@ -19,6 +19,7 @@ import { AutoEditorPage } from './pages/AutoEditorPage';
 import { FormatsPage } from './pages/FormatsPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { NewProductPage } from './pages/NewProductPage';
+import { PromptGeneratorPage } from './pages/PromptGeneratorPage';
 import { QueuePage } from './pages/QueuePage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -487,6 +488,16 @@ export function App() {
                 setPreselectedFormatSlug(slug);
                 setActiveView('new-product');
               }}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'prompt-generator' && (
+            <PromptGeneratorPage
+              formats={formats}
+              baseModel={baseModel}
+              onNavigateToFormats={() => setActiveView('formats')}
+              onNavigateToModels={() => setActiveView('models')}
               onNotify={notify}
             />
           )}
