@@ -135,6 +135,48 @@
       "[role='menuitem']:has-text('9:16')",
       "button:has-text('9:16')"
     ],
+    "outputsTrigger": [
+      "button:has(:text-is('x2'))",
+      "button:has(:text-is('x4'))",
+      "button:has(:text-is('2x'))",
+      "button:has(:text-is('4x'))",
+      "button:has(:text-is('x1'))",
+      "button:has(:text-is('1x'))",
+      "[aria-label*='outputs' i]",
+      "[aria-label*='resultados' i]",
+      "[aria-label*='variações' i]",
+      "button:has(:text-is('settings_2'))"
+    ],
+    "outputsOption1": [
+      "[role='option']:has(:text-is('x1'))",
+      "[role='menuitem']:has(:text-is('x1'))",
+      "[role='radio']:has(:text-is('x1'))",
+      "button:has(:text-is('x1'))",
+      "button:has(:text-is('1x'))",
+      "button[aria-label*='1 imagem' i]",
+      "button[aria-label*='1 image' i]",
+      "button[aria-label*='1 output' i]"
+    ],
+    "outputsOption2": [
+      "[role='option']:has(:text-is('x2'))",
+      "[role='menuitem']:has(:text-is('x2'))",
+      "[role='radio']:has(:text-is('x2'))",
+      "button:has(:text-is('x2'))",
+      "button:has(:text-is('2x'))",
+      "button[aria-label*='2 imagens' i]",
+      "button[aria-label*='2 images' i]",
+      "button[aria-label*='2 outputs' i]"
+    ],
+    "outputsOption4": [
+      "[role='option']:has(:text-is('x4'))",
+      "[role='menuitem']:has(:text-is('x4'))",
+      "[role='radio']:has(:text-is('x4'))",
+      "button:has(:text-is('x4'))",
+      "button:has(:text-is('4x'))",
+      "button[aria-label*='4 imagens' i]",
+      "button[aria-label*='4 images' i]",
+      "button[aria-label*='4 outputs' i]"
+    ],
     "attachButton": [
       "button:has-text('Adicione uma referência')",
       "[role='button']:has-text('Adicione uma referência')",

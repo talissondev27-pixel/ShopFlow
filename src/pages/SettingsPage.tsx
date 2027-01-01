@@ -21,6 +21,7 @@ import {
 import type {
   AppSettings,
   FlowImageModel,
+  FlowOutputsPerPrompt,
   QaProvider,
   UpdateState,
   VideoDuration,
@@ -77,6 +78,7 @@ export function SettingsPage({
   const [defaultVideoDuration, setDefaultVideoDuration] = useState<VideoDuration>(6);
   const [flowUrl, setFlowUrl] = useState('');
   const [flowImageModel, setFlowImageModel] = useState<FlowImageModel>('Nano Banana 2.1');
+  const [flowOutputsPerPrompt, setFlowOutputsPerPrompt] = useState<FlowOutputsPerPrompt>(1);
   const [browserExecutablePath, setBrowserExecutablePath] = useState('');
   const [startBrowserMinimized, setStartBrowserMinimized] = useState(false);
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
@@ -112,6 +114,7 @@ export function SettingsPage({
     setDefaultVideoDuration(settings.defaultVideoDuration);
     setFlowUrl(settings.flowUrl);
     setFlowImageModel(settings.flowImageModel);
+    setFlowOutputsPerPrompt(settings.flowOutputsPerPrompt);
     setBrowserExecutablePath(settings.browserExecutablePath);
     setStartBrowserMinimized(settings.startBrowserMinimized);
     setAutoCheckUpdates(settings.autoCheckUpdates);
@@ -128,6 +131,7 @@ export function SettingsPage({
         defaultVideoDuration !== settings.defaultVideoDuration ||
         flowUrl !== settings.flowUrl ||
         flowImageModel !== settings.flowImageModel ||
+        flowOutputsPerPrompt !== settings.flowOutputsPerPrompt ||
         browserExecutablePath !== settings.browserExecutablePath ||
         startBrowserMinimized !== settings.startBrowserMinimized ||
         autoCheckUpdates !== settings.autoCheckUpdates)
@@ -159,6 +163,7 @@ export function SettingsPage({
         defaultVideoDuration,
         flowUrl: flowUrl.trim(),
         flowImageModel,
+        flowOutputsPerPrompt,
         browserExecutablePath: browserExecutablePath.trim(),
         startBrowserMinimized,
         autoCheckUpdates,
@@ -801,7 +806,7 @@ export function SettingsPage({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-zinc-300">Modelo de Imagem (Flow)</span>
             <select
@@ -814,6 +819,31 @@ export function SettingsPage({
               <option value="Nano Banana 2">Nano Banana 2 (Legado)</option>
             </select>
           </label>
+
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-zinc-300 block">
+              Variações por prompt (cota)
+            </span>
+            <div className="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-1 w-full">
+              {([1, 2, 4] as FlowOutputsPerPrompt[]).map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => setFlowOutputsPerPrompt(count)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    flowOutputsPerPrompt === count
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {count === 1 ? '1x ★' : `${count}x`}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-zinc-500">
+              1x gera 1 frame por job e rende até 4× mais no limite diário.
+            </p>
+          </div>
 
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-zinc-300">URL do Google Flow</span>

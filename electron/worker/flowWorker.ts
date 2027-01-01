@@ -503,6 +503,7 @@ export class FlowWorker {
         realPhotoPath: realPhotoAbsPath,
         prompt: promptUsed,
         imageModel: settings.flowImageModel,
+        outputsPerPrompt: settings.flowOutputsPerPrompt,
         signal: controller.signal,
         onLog: (level, msg) => this.addLog(level, msg, job?.id),
       });

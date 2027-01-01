@@ -34,6 +34,10 @@ export interface FlowSelectorsConfig {
     modelOptionNanoBanana2?: string[];
     aspectRatioTrigger: string[];
     aspectRatio916Option: string[];
+    outputsTrigger?: string[];
+    outputsOption1?: string[];
+    outputsOption2?: string[];
+    outputsOption4?: string[];
     attachButton: string[];
     uploadMenuOption: string[];
     fileInput: string[];
@@ -76,6 +80,7 @@ export interface GenerateImageParams {
   realPhotoPath: string;
   prompt: string;
   imageModel?: 'Nano Banana 2.1' | 'Nano Banana 3' | 'Nano Banana 2';
+  outputsPerPrompt?: 1 | 2 | 4;
   signal?: AbortSignal;
   onLog?: (level: FlowLogLevel, message: string) => void;
 }
@@ -455,6 +460,10 @@ export class FlowDriver {
         modelOptionNanoBanana2: asStringArray(workspace.modelOptionNanoBanana2),
         aspectRatioTrigger: asStringArray(workspace.aspectRatioTrigger),
         aspectRatio916Option: asStringArray(workspace.aspectRatio916Option),
+        outputsTrigger: asStringArray(workspace.outputsTrigger),
+        outputsOption1: asStringArray(workspace.outputsOption1),
+        outputsOption2: asStringArray(workspace.outputsOption2),
+        outputsOption4: asStringArray(workspace.outputsOption4),
         attachButton: asStringArray(workspace.attachButton),
         uploadMenuOption: asStringArray(workspace.uploadMenuOption),
         fileInput: asStringArray(workspace.fileInput),
@@ -817,6 +826,11 @@ export class FlowDriver {
       signal,
       () => onLog?.('info', 'Proporção 9:16 selecionada.')
     );
+
+    // Optimize daily image quota by setting outputs per prompt (default: 1x).
+    const desiredOutputs = params.outputsPerPrompt ?? 1;
+    await this.trySelectOutputsCount(page, config, desiredOutputs, signal, onLog);
+    await this.dismissOpenOverlays(page, signal);
 
     throwIfAborted(signal);
     await this.assertSessionReady(config);
@@ -1283,6 +1297,65 @@ export class FlowDriver {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  private async trySelectOutputsCount(
+    page: Page,
+    config: FlowSelectorsConfig,
+    desiredCount: 1 | 2 | 4,
+    signal: AbortSignal | undefined,
+    onLog?: (level: FlowLogLevel, message: string) => void
+  ): Promise<void> {
+    const label = `x${desiredCount}`;
+    const optionSelectors =
+      desiredCount === 1
+        ? config.workspace.outputsOption1 ?? []
+        : desiredCount === 2
+          ? config.workspace.outputsOption2 ?? []
+          : config.workspace.outputsOption4 ?? [];
+    const triggerSelectors = config.workspace.outputsTrigger ?? [];
+
+    if (optionSelectors.length === 0) return;
+
+    try {
+      // Case 1: Option toggle (e.g. x1 / x2 / x4) is already directly visible.
+      const direct = await this.findFirstVisibleLocator(page, optionSelectors, 600, undefined, true);
+      if (direct) {
+        const pressed = await direct.getAttribute('aria-pressed').catch(() => null);
+        const selected = await direct.getAttribute('aria-selected').catch(() => null);
+        const checked = await direct.getAttribute('aria-checked').catch(() => null);
+        if (pressed !== 'true' && selected !== 'true' && checked !== 'true') {
+          await direct.click({ timeout: 2500 });
+          await abortableSleep(250, signal);
+          onLog?.('info', `Quantidade por prompt ajustada para ${label} (otimizando cota diária).`);
+        }
+        return;
+      }
+
+      // Case 2: Open settings / outputs menu and select x1 / x2 / x4.
+      if (triggerSelectors.length === 0) return;
+      const trigger = await this.findFirstVisibleLocator(page, triggerSelectors, 1200, undefined, true);
+      if (!trigger) return;
+
+      const currentText = ((await trigger.innerText().catch(() => '')) || '').toLowerCase().trim();
+      if (currentText === label || currentText === `${desiredCount}x`) {
+        return;
+      }
+
+      await trigger.click({ timeout: 2500 });
+      await abortableSleep(350, signal);
+
+      const option = await this.findFirstVisibleLocator(page, optionSelectors, 1800, undefined, true);
+      if (option) {
+        await option.click({ timeout: 2500 });
+        await abortableSleep(250, signal);
+        onLog?.('info', `Quantidade por prompt ajustada para ${label} (otimizando cota diária).`);
+      }
+      await this.dismissOpenOverlays(page, signal);
+    } catch (error) {
+      if (error instanceof FlowAbortError) throw error;
+      // Optional UI optimization: never block generation if layout differs.
     }
   }
 
