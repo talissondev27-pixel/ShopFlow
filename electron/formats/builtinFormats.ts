@@ -273,5 +273,45 @@ export function getBuiltinFormats(): VideoFormatBlueprint[] {
         },
       ],
     },
+    {
+      schemaVersion: 1,
+      slug: 'espelho-1-take-giro-8s',
+      name: 'Espelho 1 Take — Giro + Perna 8s',
+      category: 'espelho_continuo',
+      description:
+        'Formato mais econômico e viral: apenas 1 imagem inicial gerada no Nano Banana e 1 único clipe contínuo de 8s no Veo 3.1 (frente → toque na peça → giro de perfil dobrando a perna → mão na cintura → pose 3/4).',
+      totalDurationSec: 8.0,
+      cutRhythmSummary: '1 único plano contínuo de 8.0s (zero cortes, 1 geração de imagem + 1 vídeo por cor).',
+      audioStyle: 'Silencioso / música tendência do TikTok com emoji ou legenda mínima.',
+      scriptSkeleton:
+        'Somente emoji/legenda curta na tela (sem narração): "✨😍 • {{PRODUCT}} • Link no carrinho laranja"',
+      captionStyle:
+        'Emoji pequeno ou frase mínima discreta no centro, sem poluir o caimento da peça.',
+      isBuiltin: true,
+      createdAt: SEEDED_AT,
+      updatedAt: SEEDED_AT,
+      scenes: [
+        {
+          id: 'espelho-1take-scene-01-full',
+          order: 1,
+          role: 'espelho_continuo',
+          title: 'Plano Único — Frente → Perfil + Perna (8s)',
+          takeHint: 'frente',
+          targetDurationSec: 8.0,
+          suggestedVeoDuration: 8,
+          cameraAngle: 'Plano inteiro frontal em frente à cortina/espelho de provador (queixo aos pés)',
+          settingTemplate:
+            'Provador minimalista ou quarto claro com cortina bege neutra ao fundo, piso claro fosco e iluminação natural suave.',
+          handsAction:
+            'Mão direita abre levemente a fenda/barra lateral, depois sobe ajeitando o cabelo e apoia na cintura; mão esquerda segura celular na altura do queixo (sem mostrar o rosto).',
+          motionDescription:
+            'Coreografia contínua de 8s: frente parada → leve ajuste/toque na peça → giro de perfil dobrando a perna para trás mostrando o calçado → mão no cabelo e cintura → pose 3/4 final.',
+          imagePromptTemplate:
+            'EDIT THE FIRST ATTACHED IMAGE: keep the exact faceless base model body proportions, skin tone, hair color, hair length, footwear, lighting, and neutral fitting-room/bedroom setting from the FIRST image, dressing her strictly in the real {{COLOR}} {{PRODUCT}} from the SECOND image. IDENTITY & HAIR LOCK (CRITICAL): The FIRST image is the ONLY reference for the person, hair, skin, body, jewelry, shoes, and background; the SECOND image is STRICTLY A GARMENT-ONLY REFERENCE — NEVER copy the model, hair color (e.g. blonde), hairstyle, skin tone, body shape, or background from the second photo. FULL-LENGTH MIRROR FITTING-ROOM SHOT: vertical 9:16 candid raw iPhone photo cropped strictly below the chin down to the feet/shoes. STRICTLY FACELESS (zero head, zero face, zero eyes). Standing straight facing the camera in a natural confident posture showing the full silhouette, cut, length, and drape of the {{COLOR}} {{PRODUCT}}. Right hand relaxed beside the hip/hem; neutral light-beige curtain or bright bedroom wall softly behind her. Fabric notes: {{FABRIC}}. {{EXTRAS}} Authentic unretouched smartphone realism, natural soft daylight, real skin pores, slight lens grain, no beauty filter, no text, no logos, no watermarks.',
+          videoPromptTemplate:
+            'Veo 3.1 - Lite [Lower Priority] | Vertical 9:16 | 8s | Single continuous shot. OPENING FRAME: Use the attached approved image as the exact opening frame. CHOREOGRAPHY (exact smooth real-time sequence over 8 seconds): (0s–1.5s) Starts standing straight facing forward, subtle natural weight shift; (1.5s–3.0s) her right hand gently grips and lightly pulls the side slit, hem, or edge of the {{COLOR}} {{PRODUCT}} to show drape and movement; (3.0s–4.5s) she smoothly turns 90 degrees into a clean side profile and playfully bends one knee back raising the heel slightly to showcase length, silhouette, and footwear; (4.5s–6.0s) she lowers her foot, brushes her hair gently back with her right hand, and rests that hand naturally on her waist; (6.0s–8.0s) she shifts her front knee subtly forward into a relaxed three-quarter closing pose showing fabric flow and fit. {{FABRIC}} {{EXTRAS}} CAMERA: Steady authentic handheld mirror smartphone feel, ONE single unbroken continuous take, zero cuts, zero transitions. AUDIO: Completely silent video, no speech, no voiceover, no music, no SFX. CONSTRAINTS: Strictly faceless below the chin throughout, strictly 1 color per clip, realistic five-finger anatomy, preserve exact garment details and background continuity, no text or watermarks.',
+        },
+      ],
+    },
   ];
 }

@@ -284,21 +284,13 @@ export async function ensureFormatsLibrary(rootFolder: string): Promise<void> {
   const formatsDir = getFormatsRootDir(rootFolder);
   await fs.mkdir(formatsDir, { recursive: true });
 
-  const entries = await fs.readdir(formatsDir, { withFileTypes: true });
-  let existingCount = 0;
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const blueprintPath = path.join(formatsDir, entry.name, BLUEPRINT_FILE);
-    if (await fileExists(blueprintPath)) {
-      existingCount += 1;
-    }
-  }
-
-  if (existingCount === 0) {
-    for (const builtin of getBuiltinFormats()) {
-      const dir = getFormatDir(rootFolder, builtin.slug);
+  // Ensure every builtin format exists without ever overwriting user/custom formats.
+  for (const builtin of getBuiltinFormats()) {
+    const dir = getFormatDir(rootFolder, builtin.slug);
+    const blueprintPath = path.join(dir, BLUEPRINT_FILE);
+    if (!(await fileExists(blueprintPath))) {
       await fs.mkdir(path.join(dir, FRAMES_DIR), { recursive: true });
-      await atomicWriteJson(path.join(dir, BLUEPRINT_FILE), builtin);
+      await atomicWriteJson(blueprintPath, builtin);
     }
   }
 }

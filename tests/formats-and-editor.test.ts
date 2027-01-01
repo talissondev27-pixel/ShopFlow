@@ -24,16 +24,17 @@ import {
 import { createProduct } from '../electron/store/workspace.ts';
 
 describe('formats library & templates', () => {
-  it('provides 3 builtin formats with reusable placeholders', () => {
+  it('provides 4 builtin formats with reusable placeholders', () => {
     const builtins = getBuiltinFormats();
-    assert.equal(builtins.length, 3);
+    assert.equal(builtins.length, 4);
     const slugs = builtins.map((f) => f.slug);
     assert.ok(slugs.includes('pov-demonstracao-multi-cena'));
     assert.ok(slugs.includes('moda-faceless-multi-cor'));
     assert.ok(slugs.includes('espelho-faceless-continuo'));
+    assert.ok(slugs.includes('espelho-1-take-giro-8s'));
 
     for (const fmt of builtins) {
-      assert.ok(fmt.scenes.length >= 2);
+      assert.ok(fmt.scenes.length >= 1);
       for (const scene of fmt.scenes) {
         assert.match(scene.imagePromptTemplate, /\{\{PRODUCT\}\}/);
       }
@@ -61,7 +62,7 @@ describe('formats library & templates', () => {
     try {
       await ensureFormatsLibrary(tmpRoot);
       const initial = await listFormats(tmpRoot);
-      assert.equal(initial.length, 3);
+      assert.equal(initial.length, 4);
 
       await assert.rejects(
         () => deleteFormat(tmpRoot, 'moda-faceless-multi-cor'),
