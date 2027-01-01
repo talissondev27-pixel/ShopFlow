@@ -502,6 +502,7 @@ export class FlowWorker {
         baseModelPath: baseAsset.absolutePath,
         realPhotoPath: realPhotoAbsPath,
         prompt: promptUsed,
+        imageModel: settings.flowImageModel,
         signal: controller.signal,
         onLog: (level, msg) => this.addLog(level, msg, job?.id),
       });

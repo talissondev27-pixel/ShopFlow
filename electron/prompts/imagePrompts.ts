@@ -85,7 +85,8 @@ export function generateImagePrompt(input: ImagePromptInput): string {
   const introBlock =
     input.take === 'unboxing'
       ? `EDIT THE FIRST ATTACHED IMAGE: use the first attached image as the reference for the room lighting, color grade, natural atmosphere, and skin tone, and use the second attached image as the exact real garment reference (${color} ${category}). Switch to the hands-only unboxing tabletop shot described below while preserving the exact garment color, fabric texture, seams, and details from the second image.`
-      : `EDIT THE FIRST ATTACHED IMAGE: keep the exact same faceless base model body proportions, skin tone, lighting, color grade, and neutral setting from the first attached image, and dress her in the exact real garment shown in the second attached image (${color} ${category}). Apply only the garment replacement, framing, and hand pose described below.`;
+      : `EDIT THE FIRST ATTACHED IMAGE: keep the exact same faceless base model body proportions, skin tone, hair color, hair length, hair texture, lower-body clothing, lighting, color grade, and neutral setting from the first attached image, and dress her in the exact real garment shown in the second attached image (${color} ${category}). Apply only the garment replacement, framing, and hand pose described below. ` +
+        `IDENTITY & HAIR LOCK (CRITICAL): The FIRST attached image is the ONLY reference for the person — keep her exact body, skin tone, hair color/style, lower-body outfit, shoes, and background. The SECOND attached image is STRICTLY A GARMENT-ONLY REFERENCE: extract ONLY the ${color} ${category} (cut, fabric, neckline, straps/sleeves, hem, print, and color). COMPLETELY IGNORE and DO NOT copy any person, hair color (e.g. blonde/brunette), hairstyle, face, skin tone, body shape, jewelry, other clothing, or background from the second attached image.`;
 
   const cameraPoseBlock = getTakeCameraAndPoseBlock(input.take, category, color);
 

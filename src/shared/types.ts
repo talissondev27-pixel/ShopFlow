@@ -398,6 +398,7 @@ export interface AutoEditorRenderResult {
 // ============================================================
 
 export type QaProvider = 'antigravity_cli' | 'gemini_api';
+export type FlowImageModel = 'Nano Banana 2.1' | 'Nano Banana 3' | 'Nano Banana 2';
 
 export interface AppSettings {
   rootFolder: string;
@@ -409,6 +410,7 @@ export interface AppSettings {
   maxRetries: number;
   defaultVideoDuration: VideoDuration;
   flowUrl: string;
+  flowImageModel: FlowImageModel;
   browserExecutablePath: string;
   selectorsFilePath: string;
   autoCheckUpdates: boolean;
@@ -424,6 +426,7 @@ export interface UpdateSettingsInput {
   maxRetries?: number;
   defaultVideoDuration?: VideoDuration;
   flowUrl?: string;
+  flowImageModel?: FlowImageModel;
   browserExecutablePath?: string;
   autoCheckUpdates?: boolean;
   startBrowserMinimized?: boolean;

@@ -30,6 +30,8 @@ export interface FlowSelectorsConfig {
     modeTabImage: string[];
     modelSelectorTrigger: string[];
     modelOptionNanoBanana3: string[];
+    modelOptionNanoBanana21?: string[];
+    modelOptionNanoBanana2?: string[];
     aspectRatioTrigger: string[];
     aspectRatio916Option: string[];
     attachButton: string[];
@@ -73,6 +75,7 @@ export interface GenerateImageParams {
   baseModelPath: string;
   realPhotoPath: string;
   prompt: string;
+  imageModel?: 'Nano Banana 2.1' | 'Nano Banana 3' | 'Nano Banana 2';
   signal?: AbortSignal;
   onLog?: (level: FlowLogLevel, message: string) => void;
 }
@@ -448,6 +451,8 @@ export class FlowDriver {
         modeTabImage: asStringArray(workspace.modeTabImage),
         modelSelectorTrigger: asStringArray(workspace.modelSelectorTrigger),
         modelOptionNanoBanana3: asStringArray(workspace.modelOptionNanoBanana3),
+        modelOptionNanoBanana21: asStringArray(workspace.modelOptionNanoBanana21),
+        modelOptionNanoBanana2: asStringArray(workspace.modelOptionNanoBanana2),
         aspectRatioTrigger: asStringArray(workspace.aspectRatioTrigger),
         aspectRatio916Option: asStringArray(workspace.aspectRatio916Option),
         attachButton: asStringArray(workspace.attachButton),
@@ -776,14 +781,31 @@ export class FlowDriver {
       onClicked: () => onLog?.('info', 'Aba de Imagens selecionada.'),
     });
 
-    // Try selecting "Nano Banana 3" model.
+    // Select desired image model (default: Nano Banana 2.1 — higher quota & 14 refs).
+    const desiredModel = params.imageModel ?? 'Nano Banana 2.1';
+    const modelOptionSelectors =
+      desiredModel === 'Nano Banana 3'
+        ? config.workspace.modelOptionNanoBanana3
+        : desiredModel === 'Nano Banana 2'
+          ? (config.workspace.modelOptionNanoBanana2 &&
+            config.workspace.modelOptionNanoBanana2.length > 0
+              ? config.workspace.modelOptionNanoBanana2
+              : ["[role='option']:has-text('Nano Banana 2')", "button:has-text('Nano Banana 2')"])
+          : (config.workspace.modelOptionNanoBanana21 &&
+            config.workspace.modelOptionNanoBanana21.length > 0
+              ? config.workspace.modelOptionNanoBanana21
+              : [
+                  "[role='option']:has-text('Nano Banana 2.1')",
+                  "button:has-text('Nano Banana 2.1')",
+                ]);
+
     await this.trySelectOption(
       page,
       config.workspace.modelSelectorTrigger,
-      config.workspace.modelOptionNanoBanana3,
-      'nano banana 3',
+      modelOptionSelectors,
+      desiredModel.toLowerCase(),
       signal,
-      () => onLog?.('info', 'Modelo Nano Banana 3 selecionado.')
+      () => onLog?.('info', `Modelo ${desiredModel} selecionado.`)
     );
 
     // Try selecting 9:16 aspect ratio.
@@ -806,23 +828,26 @@ export class FlowDriver {
     );
     await this.attachReferenceImages(page, config, baseModelPath, realPhotoPath, signal, onLog);
 
-    // Snapshot existing result image URLs and error banners before clicking Generate.
-    const existingImageSrcs = await this.collectResultImageSrcs(page, config);
-    const existingErrors = await this.collectErrorBannerTexts(page, config);
-
-    // Fill prompt text.
+    // Fill prompt text first.
     onLog?.('info', 'Preenchendo prompt de imagem no Google Flow...');
     await this.fillPrompt(page, config, prompt, signal, onLog);
+
+    // Wait briefly so attached reference thumbnails finish rendering, THEN snapshot existing srcs.
+    await abortableSleep(900, signal);
+    const existingImageSrcs = await this.collectResultImageSrcs(page, config);
+    const existingErrors = await this.collectErrorBannerTexts(page, config);
 
     throwIfAborted(signal);
     await this.assertSessionReady(config);
 
-    // Click Generate button.
+    // Click Generate button (strictly skip disabled chips like "Generate 2 images with 🍌 Nano").
     await this.dismissOpenOverlays(page, signal);
     const generateBtn = await this.findFirstVisibleLocator(
       page,
       config.workspace.generateButton,
-      config.timeouts.elementMs
+      config.timeouts.elementMs,
+      /images with|with 🍌/i,
+      true
     );
     if (!generateBtn) {
       await this.logDomDiagnostics(page, onLog, 'Botão "Gerar" não encontrado');
@@ -1176,7 +1201,8 @@ export class FlowDriver {
     page: Page,
     selectors: string[],
     totalTimeoutMs: number,
-    excludeTextPattern?: RegExp
+    excludeTextPattern?: RegExp,
+    requireEnabled = false
   ): Promise<Locator | null> {
     if (selectors.length === 0) return null;
     const deadline = Date.now() + Math.max(250, totalTimeoutMs);
@@ -1189,6 +1215,9 @@ export class FlowDriver {
           for (let i = 0; i < count; i += 1) {
             const candidate = locator.nth(i);
             if (!(await candidate.isVisible({ timeout: 150 }).catch(() => false))) {
+              continue;
+            }
+            if (requireEnabled && !(await candidate.isEnabled().catch(() => false))) {
               continue;
             }
             if (excludeTextPattern) {
@@ -1389,7 +1418,8 @@ export class FlowDriver {
           page,
           config.workspace.attachButton,
           config.timeouts.elementMs,
-          /destino do projeto|project destination|novo projeto|new project/i
+          /biblioteca|library|ferramentas|tools|coleção|collection|destino do projeto|project destination|novo projeto|new project/i,
+          true
         );
         if (!attachBtn) {
           await this.logDomDiagnostics(page, onLog, 'Botão de anexar imagem não encontrado');
@@ -1647,6 +1677,11 @@ export class FlowDriver {
       const currentErrors = await this.collectErrorBannerTexts(page, config);
       for (const errText of currentErrors) {
         if (!existingErrors.has(errText)) {
+          if (/limit|limite|quota|reached your|atingiu o limite|try again later|mais tarde/i.test(errText)) {
+            throw new Error(
+              `Limite/cota atingida no Google Flow (${errText}). Troque o modelo para "Nano Banana 2.1" em Configurações → Google Flow & Navegador.`
+            );
+          }
           throw new Error(`Google Flow exibiu um erro durante a geração: ${errText}`);
         }
       }
@@ -1654,15 +1689,20 @@ export class FlowDriver {
       const generating = await this.isGeneratingActive(page, config);
       const candidates = await this.collectResultImages(page, config);
 
-      // Pick the newest loaded full-size image whose src wasn't on screen before clicking Generate.
-      const freshLoaded = candidates.filter(
-        (img) =>
-          !existingImageSrcs.has(img.src) &&
-          !img.src.includes('googleusercontent.com/a/') &&
-          img.complete &&
-          img.naturalWidth >= 256 &&
-          img.naturalHeight >= 256
-      );
+      // Ignore tiny preview thumbnails (e.g. 288x512, 341x512) and wait >= 4s after click
+      // so we never capture an upload echo or grid placeholder as the final image.
+      const elapsedMs = Date.now() - startedAt;
+      const freshLoaded =
+        elapsedMs < 4000
+          ? []
+          : candidates.filter((img) => {
+              if (existingImageSrcs.has(img.src)) return false;
+              if (img.src.includes('googleusercontent.com/a/')) return false;
+              if (!img.complete) return false;
+              const maxSide = Math.max(img.naturalWidth, img.naturalHeight);
+              const minSide = Math.min(img.naturalWidth, img.naturalHeight);
+              return maxSide >= 600 && minSide >= 400;
+            });
 
       if (freshLoaded.length > 0) {
         const latest = freshLoaded[freshLoaded.length - 1];

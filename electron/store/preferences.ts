@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AppSettings,
+  FlowImageModel,
   IpcResult,
   QaProvider,
   UpdateSettingsInput,
@@ -21,6 +22,7 @@ interface StoredPreferences {
   maxRetries: number;
   defaultVideoDuration: VideoDuration;
   flowUrl: string;
+  flowImageModel: FlowImageModel;
   browserExecutablePath: string;
   autoCheckUpdates: boolean;
   startBrowserMinimized: boolean;
@@ -41,9 +43,17 @@ export interface PreferencesManager {
 const DEFAULT_QA_PROVIDER: QaProvider = 'antigravity_cli';
 const DEFAULT_AGY_MODEL = 'gemini-4-hydrogen-medium';
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const DEFAULT_FLOW_URL = 'https://labs.google/fx/tools/flow';
+const DEFAULT_FLOW_URL = 'https://flow.google.com/';
+const DEFAULT_FLOW_IMAGE_MODEL: FlowImageModel = 'Nano Banana 2.1';
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_VIDEO_DURATION: VideoDuration = 6;
+
+function normalizeFlowImageModel(value: unknown): FlowImageModel {
+  if (value === 'Nano Banana 3' || value === 'Nano Banana 2.1' || value === 'Nano Banana 2') {
+    return value;
+  }
+  return DEFAULT_FLOW_IMAGE_MODEL;
+}
 
 function normalizeQaProvider(value: unknown): QaProvider {
   return value === 'gemini_api' ? 'gemini_api' : 'antigravity_cli';
@@ -150,6 +160,7 @@ export function createPreferencesManager(): PreferencesManager {
       maxRetries: DEFAULT_MAX_RETRIES,
       defaultVideoDuration: DEFAULT_VIDEO_DURATION,
       flowUrl: DEFAULT_FLOW_URL,
+      flowImageModel: DEFAULT_FLOW_IMAGE_MODEL,
       browserExecutablePath: '',
       autoCheckUpdates: true,
       startBrowserMinimized: true,
@@ -235,6 +246,7 @@ export function createPreferencesManager(): PreferencesManager {
       maxRetries: clampRetries(store.get('maxRetries')),
       defaultVideoDuration: normalizeDuration(store.get('defaultVideoDuration')),
       flowUrl,
+      flowImageModel: normalizeFlowImageModel(store.get('flowImageModel')),
       browserExecutablePath: typeof rawBrowserPath === 'string' ? rawBrowserPath.trim() : '',
       selectorsFilePath: getSelectorsFilePath(),
       autoCheckUpdates: Boolean(store.get('autoCheckUpdates')),
@@ -282,6 +294,10 @@ export function createPreferencesManager(): PreferencesManager {
 
     if (typeof patch.flowUrl === 'string') {
       store.set('flowUrl', validateHttpUrl(patch.flowUrl));
+    }
+
+    if (patch.flowImageModel !== undefined) {
+      store.set('flowImageModel', normalizeFlowImageModel(patch.flowImageModel));
     }
 
     if (typeof patch.browserExecutablePath === 'string') {

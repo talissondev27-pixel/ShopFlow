@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AppSettings,
+  FlowImageModel,
   QaProvider,
   UpdateState,
   VideoDuration,
@@ -75,6 +76,7 @@ export function SettingsPage({
   const [maxRetries, setMaxRetries] = useState(2);
   const [defaultVideoDuration, setDefaultVideoDuration] = useState<VideoDuration>(6);
   const [flowUrl, setFlowUrl] = useState('');
+  const [flowImageModel, setFlowImageModel] = useState<FlowImageModel>('Nano Banana 2.1');
   const [browserExecutablePath, setBrowserExecutablePath] = useState('');
   const [startBrowserMinimized, setStartBrowserMinimized] = useState(false);
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
@@ -109,6 +111,7 @@ export function SettingsPage({
     setMaxRetries(settings.maxRetries);
     setDefaultVideoDuration(settings.defaultVideoDuration);
     setFlowUrl(settings.flowUrl);
+    setFlowImageModel(settings.flowImageModel);
     setBrowserExecutablePath(settings.browserExecutablePath);
     setStartBrowserMinimized(settings.startBrowserMinimized);
     setAutoCheckUpdates(settings.autoCheckUpdates);
@@ -124,6 +127,7 @@ export function SettingsPage({
         maxRetries !== settings.maxRetries ||
         defaultVideoDuration !== settings.defaultVideoDuration ||
         flowUrl !== settings.flowUrl ||
+        flowImageModel !== settings.flowImageModel ||
         browserExecutablePath !== settings.browserExecutablePath ||
         startBrowserMinimized !== settings.startBrowserMinimized ||
         autoCheckUpdates !== settings.autoCheckUpdates)
@@ -154,6 +158,7 @@ export function SettingsPage({
         maxRetries,
         defaultVideoDuration,
         flowUrl: flowUrl.trim(),
+        flowImageModel,
         browserExecutablePath: browserExecutablePath.trim(),
         startBrowserMinimized,
         autoCheckUpdates,
@@ -796,14 +801,27 @@ export function SettingsPage({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <label className="space-y-1.5">
+            <span className="text-xs font-medium text-zinc-300">Modelo de Imagem (Flow)</span>
+            <select
+              value={flowImageModel}
+              onChange={(e) => setFlowImageModel(e.target.value as FlowImageModel)}
+              className="w-full px-3 py-2 rounded-xl text-xs studio-input"
+            >
+              <option value="Nano Banana 2.1">Nano Banana 2.1 (Mais cota / até 14 refs)</option>
+              <option value="Nano Banana 3">Nano Banana 3 (Máximo controle / limite menor)</option>
+              <option value="Nano Banana 2">Nano Banana 2 (Legado)</option>
+            </select>
+          </label>
+
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-zinc-300">URL do Google Flow</span>
             <input
               type="url"
               value={flowUrl}
               onChange={(e) => setFlowUrl(e.target.value)}
-              placeholder="https://labs.google/fx/tools/flow"
+              placeholder="https://flow.google.com/"
               className="w-full px-3 py-2 rounded-xl text-xs font-mono studio-input"
             />
           </label>

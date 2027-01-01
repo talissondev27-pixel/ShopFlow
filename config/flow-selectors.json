@@ -109,6 +109,18 @@
       "button:has-text('Nano Banana 3')",
       "div:has-text('Nano Banana 3')"
     ],
+    "modelOptionNanoBanana21": [
+      "[role='option']:has-text('Nano Banana 2.1')",
+      "[role='menuitem']:has-text('Nano Banana 2.1')",
+      "button:has-text('Nano Banana 2.1')",
+      "div:has-text('Nano Banana 2.1')"
+    ],
+    "modelOptionNanoBanana2": [
+      "[role='option']:has-text('Nano Banana 2')",
+      "[role='menuitem']:has-text('Nano Banana 2')",
+      "button:has-text('Nano Banana 2')",
+      "div:has-text('Nano Banana 2')"
+    ],
     "aspectRatioTrigger": [
       "button:has-text('Proporção')",
       "button:has-text('aspect_ratio')",
