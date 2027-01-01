@@ -38,11 +38,14 @@ describe('promptGenerator (3-reference Flow workflow)', () => {
 
     assert.equal(cards.length, modaFormat.scenes.length);
 
-    // Unboxing is hands-only -> 2 references ([1] frame, [2] product)
+    // Unboxing ALSO receives the base model when useBaseModel is enabled (3 references)
     const unboxing = cards[0];
-    assert.equal(unboxing.attachments.length, 2);
+    assert.equal(unboxing.attachments.length, 3);
     assert.equal(unboxing.attachments[0].role, 'scene_frame');
-    assert.equal(unboxing.attachments[1].role, 'product');
+    assert.equal(unboxing.attachments[1].role, 'base_model');
+    assert.equal(unboxing.attachments[1].angle, 'frente');
+    assert.equal(unboxing.attachments[2].role, 'product');
+    assert.match(unboxing.imagePrompt, /STRICT 3-IMAGE REFERENCE ORDER/);
 
     // Frente is full clothing -> 3 references ([1] frame, [2] base_model, [3] product)
     const frente = cards[1];
@@ -83,5 +86,35 @@ describe('promptGenerator (3-reference Flow workflow)', () => {
     assert.match(txt, /PROMPT DE IMAGEM/);
     assert.match(txt, /PROMPT DE VÍDEO/);
     assert.match(txt, /\[1\] Frame da cena #1/);
+  });
+
+  it('supports per-scene base model override and strips trailing comma before closing paren', () => {
+    const modaFormat = getBuiltinFormats().find((f) => f.slug === 'moda-faceless-multi-cor')!;
+    const customFormat = {
+      ...modaFormat,
+      scenes: [
+        {
+          ...modaFormat.scenes[0],
+          id: 'custom-hook',
+          videoPromptTemplate:
+            'Veo 3.1 - Lite [Lower Priority] | Vertical 9:16 | 6s | Holding {{PRODUCT}} ({{FABRIC}}, {{EXTRAS}}).',
+        },
+      ],
+    };
+
+    const cards = generatePromptPack({
+      format: customFormat,
+      productName: 'cropped',
+      colors: ['Preto'],
+      fabricNotes: '',
+      extraInstructions: '',
+      productPhotoMode: 'product_only',
+      useBaseModel: true,
+      sceneModelOverride: { 'preto-custom-hook': false },
+    });
+
+    assert.equal(cards[0].attachments.length, 2);
+    assert.match(cards[0].imagePrompt, /STRICT 2-IMAGE REFERENCE ORDER/);
+    assert.doesNotMatch(cards[0].videoPrompt, /,\s*\)/);
   });
 });

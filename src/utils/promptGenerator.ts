@@ -46,6 +46,7 @@ export interface GeneratePromptPackInput {
   baseModel?: BaseModelMetadata | null;
   customModelPhotoPath?: string;
   durationOverride?: Record<string, VideoDuration>;
+  sceneModelOverride?: Record<string, boolean>;
 }
 
 function clean(value: string | undefined): string {
@@ -62,12 +63,10 @@ function replaceVars(
     .replace(/\{\{\s*COLOR\s*\}\}/gi, vars.color)
     .replace(/\{\{\s*FABRIC\s*\}\}/gi, vars.fabric || 'match exact fabric texture from product photo')
     .replace(/\{\{\s*EXTRAS\s*\}\}/gi, vars.extras ? `Specific instructions: ${vars.extras}.` : '')
+    .replace(/,\s*\)/g, ')')
+    .replace(/,\s*\./g, '.')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function isHandsOnlyScene(scene: FormatSceneTemplate): boolean {
-  return scene.takeHint === 'unboxing' || /hands?-only|mãos|unboxing|pov/i.test(`${scene.role} ${scene.title} ${scene.cameraAngle}`);
 }
 
 export function buildImagePromptForScene(params: {
@@ -99,7 +98,7 @@ export function buildImagePromptForScene(params: {
   const modelBuild = clean(baseModel?.bodyBuild);
   const modelNotes = clean(baseModel?.notes);
 
-  const includeModel = useBaseModel && !isHandsOnlyScene(scene);
+  const includeModel = useBaseModel;
 
   const roleHeader = includeModel
     ? `STRICT 3-IMAGE REFERENCE ORDER — ` +
@@ -174,8 +173,9 @@ export function generatePromptPack(input: GeneratePromptPackInput): GeneratedSce
 
   for (const color of colors) {
     for (const scene of sortedScenes) {
-      const includeModel = input.useBaseModel && !isHandsOnlyScene(scene);
-      const angle = includeModel ? TAKE_TO_MODEL_ANGLE[scene.takeHint] : undefined;
+      const id = `${color.toLowerCase().replace(/\s+/g, '-')}-${scene.id}`;
+      const includeModel = input.sceneModelOverride?.[id] ?? input.useBaseModel;
+      const angle = includeModel ? TAKE_TO_MODEL_ANGLE[scene.takeHint] ?? 'frente' : undefined;
       const modelAnglePath = includeModel
         ? input.customModelPhotoPath ||
           (angle ? input.baseModel?.angles?.[angle]?.absolutePath : undefined) ||
@@ -198,7 +198,7 @@ export function generatePromptPack(input: GeneratePromptPackInput): GeneratedSce
           index: 2,
           role: 'base_model',
           label: angle ? `Modelo Base (${angle})` : 'Modelo Base',
-          hint: 'Corpo, pele, cabelo e cenário',
+          hint: 'Corpo, mãos, pele, cabelo e cenário',
           angle,
           absolutePath: modelAnglePath,
         });
@@ -215,7 +215,6 @@ export function generatePromptPack(input: GeneratePromptPackInput): GeneratedSce
         absolutePath: input.productPhotoPath || undefined,
       });
 
-      const id = `${color.toLowerCase().replace(/\s+/g, '-')}-${scene.id}`;
       const duration = input.durationOverride?.[id] ?? scene.suggestedVeoDuration;
 
       cards.push({
@@ -236,7 +235,7 @@ export function generatePromptPack(input: GeneratePromptPackInput): GeneratedSce
           fabricNotes: input.fabricNotes,
           extraInstructions: input.extraInstructions,
           productPhotoMode: input.productPhotoMode,
-          useBaseModel: input.useBaseModel,
+          useBaseModel: includeModel,
           baseModel: input.baseModel,
         }),
         videoPrompt: buildVideoPromptForScene({

@@ -60,6 +60,7 @@ export function PromptGeneratorPage({
   const [useBaseModel, setUseBaseModel] = useState(true);
   const [customModelPhotoPath, setCustomModelPhotoPath] = useState('');
   const [durationOverride, setDurationOverride] = useState<Record<string, VideoDuration>>({});
+  const [sceneModelOverride, setSceneModelOverride] = useState<Record<string, boolean>>({});
 
   // UI feedback
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -85,6 +86,7 @@ export function PromptGeneratorPage({
         if (cancelled) return;
         setBlueprint(loaded);
         setDurationOverride({});
+        setSceneModelOverride({});
         if (loaded) {
           // Smart default: disable base model for pure POV product formats
           setUseBaseModel(loaded.category !== 'pov_produto');
@@ -130,6 +132,7 @@ export function PromptGeneratorPage({
       baseModel,
       customModelPhotoPath: customModelPhotoPath || undefined,
       durationOverride,
+      sceneModelOverride,
     });
   }, [
     blueprint,
@@ -143,6 +146,7 @@ export function PromptGeneratorPage({
     baseModel,
     customModelPhotoPath,
     durationOverride,
+    sceneModelOverride,
   ]);
 
   const modelAnglesCount = baseModel
@@ -496,7 +500,10 @@ export function PromptGeneratorPage({
                 <input
                   type="checkbox"
                   checked={useBaseModel}
-                  onChange={(e) => setUseBaseModel(e.target.checked)}
+                  onChange={(e) => {
+                    setUseBaseModel(e.target.checked);
+                    setSceneModelOverride({});
+                  }}
                   className="rounded accent-rose-500"
                 />
                 <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
@@ -613,23 +620,43 @@ export function PromptGeneratorPage({
                       </span>
                     </div>
 
-                    <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
-                      {([6, 8] as VideoDuration[]).map((dur) => (
-                        <button
-                          key={dur}
-                          type="button"
-                          onClick={() =>
-                            setDurationOverride((prev) => ({ ...prev, [card.id]: dur }))
-                          }
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
-                            card.suggestedVeoDuration === dur
-                              ? 'bg-rose-500 text-white'
-                              : 'text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          Veo {dur}s
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hasModel = card.attachments.some((a) => a.role === 'base_model');
+                          setSceneModelOverride((prev) => ({ ...prev, [card.id]: !hasModel }));
+                        }}
+                        title="Incluir ou remover foto da Modelo Base apenas nesta cena"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-semibold transition-colors ${
+                          card.attachments.some((a) => a.role === 'base_model')
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <UserSquare2 className="w-3 h-3" />
+                        {card.attachments.some((a) => a.role === 'base_model')
+                          ? '3 refs (c/ modelo)'
+                          : '2 refs (s/ modelo)'}
+                      </button>
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
+                        {([6, 8] as VideoDuration[]).map((dur) => (
+                          <button
+                            key={dur}
+                            type="button"
+                            onClick={() =>
+                              setDurationOverride((prev) => ({ ...prev, [card.id]: dur }))
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                              card.suggestedVeoDuration === dur
+                                ? 'bg-rose-500 text-white'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            Veo {dur}s
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
