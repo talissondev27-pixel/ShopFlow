@@ -5,8 +5,10 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   Eye,
   Film,
+  FolderOpen,
   Hand,
   Layers,
   Loader2,
@@ -779,16 +781,69 @@ export function FormatsPage({
 
             {/* Ordered Scenes */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Cenas Ordenadas ({detailBlueprint.scenes.length})
-                </h4>
-                <span className="text-[11px] text-zinc-500">
-                  Variáveis como{' '}
-                  <span className="font-mono text-rose-300">{'{{PRODUCT}}'}</span> e{' '}
-                  <span className="font-mono text-rose-300">{'{{COLOR}}'}</span> são substituídas
-                  ao criar o produto.
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Cenas Ordenadas ({detailBlueprint.scenes.length})
+                  </h4>
+                  <span className="text-[11px] text-zinc-500">
+                    Variáveis como{' '}
+                    <span className="font-mono text-rose-300">{'{{PRODUCT}}'}</span> e{' '}
+                    <span className="font-mono text-rose-300">{'{{COLOR}}'}</span> são substituídas
+                    ao criar o produto.
+                  </span>
+                </div>
+
+                {detailBlueprint.scenes.some((s) => Boolean(s.sampleFrameAbsolutePath)) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstPath = detailBlueprint.scenes.find(
+                          (s) => s.sampleFrameAbsolutePath
+                        )?.sampleFrameAbsolutePath;
+                        if (!firstPath) return;
+                        const dir = firstPath.replace(/[\\/][^\\/]+$/, '');
+                        void window.studioApi.openPath(dir);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[11px] font-medium transition-colors"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                      Abrir pasta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void (async () => {
+                          try {
+                            const res = await window.studioApi.exportAllFormatFrames(
+                              detailBlueprint.slug
+                            );
+                            if (res.ok && res.data?.saved) {
+                              onNotify(
+                                'success',
+                                `${res.data.count} frame(s) salvos`,
+                                res.data.folderPath
+                              );
+                            } else if (!res.ok) {
+                              onNotify('error', 'Erro ao baixar frames', res.error);
+                            }
+                          } catch (err) {
+                            onNotify(
+                              'error',
+                              'Erro ao baixar frames',
+                              err instanceof Error ? err.message : String(err)
+                            );
+                          }
+                        })();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] font-semibold transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Baixar todos os frames
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -820,6 +875,38 @@ export function FormatsPage({
                               Veo: {scene.suggestedVeoDuration}s
                             </span>
                           </div>
+                          {scene.sampleFrameAbsolutePath && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void (async () => {
+                                  try {
+                                    const res = await window.studioApi.saveFormatFrame(
+                                      detailBlueprint.slug,
+                                      scene.id
+                                    );
+                                    if (res.saved) {
+                                      onNotify(
+                                        'success',
+                                        `Frame da cena ${scene.order} salvo`,
+                                        res.filePath
+                                      );
+                                    }
+                                  } catch (err) {
+                                    onNotify(
+                                      'error',
+                                      'Erro ao baixar frame',
+                                      err instanceof Error ? err.message : String(err)
+                                    );
+                                  }
+                                })();
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-[11px] font-medium transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-emerald-400" />
+                              Baixar imagem
+                            </button>
+                          )}
                         </div>
 
                         {/* Details & Templates */}

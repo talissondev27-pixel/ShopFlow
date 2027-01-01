@@ -928,6 +928,97 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(
+    'formats:saveFrame',
+    async (_event, slug: string, sceneId: string): Promise<SaveTextResult> => {
+      const rootFolder = preferences.getSettings().rootFolder;
+      const blueprint = await getFormat(rootFolder, slug);
+      if (!blueprint) {
+        throw new Error(`Formato não encontrado: "${slug}".`);
+      }
+      const scene = blueprint.scenes.find((s) => s.id === sceneId);
+      if (!scene || !scene.sampleFrameAbsolutePath) {
+        throw new Error('Esta cena não possui imagem de frame salva.');
+      }
+      const resolvedSrc = path.resolve(scene.sampleFrameAbsolutePath);
+      if (!isPathInsideWorkspace(rootFolder, resolvedSrc)) {
+        throw new Error('Acesso negado: caminho do frame fora do workspace.');
+      }
+
+      const ext = path.extname(resolvedSrc).toLowerCase() || '.png';
+      const defaultName = `${blueprint.slug}-cena-${String(scene.order).padStart(2, '0')}${ext}`;
+      const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
+      const saveOpts: Electron.SaveDialogOptions = {
+        title: `Salvar frame — Cena ${scene.order}: ${scene.title}`,
+        defaultPath: path.join(app.getPath('downloads'), defaultName),
+        filters: [{ name: 'Imagem', extensions: [ext.replace(/^\./, ''), 'png', 'jpg', 'webp'] }],
+      };
+      const dialogResult = win
+        ? await dialog.showSaveDialog(win, saveOpts)
+        : await dialog.showSaveDialog(saveOpts);
+
+      if (dialogResult.canceled || !dialogResult.filePath) {
+        return { saved: false };
+      }
+
+      await fs.copyFile(resolvedSrc, dialogResult.filePath);
+      return { saved: true, filePath: dialogResult.filePath };
+    }
+  );
+
+  ipcMain.handle(
+    'formats:exportAllFrames',
+    async (
+      _event,
+      slug: string
+    ): Promise<IpcResult<{ saved: boolean; count: number; folderPath?: string }>> => {
+      try {
+        const rootFolder = preferences.getSettings().rootFolder;
+        const blueprint = await getFormat(rootFolder, slug);
+        if (!blueprint) {
+          return { ok: false, error: `Formato não encontrado: "${slug}".` };
+        }
+        const scenesWithFrames = blueprint.scenes
+          .slice()
+          .sort((a, b) => a.order - b.order)
+          .filter((s) => Boolean(s.sampleFrameAbsolutePath));
+
+        if (scenesWithFrames.length === 0) {
+          return { ok: false, error: 'Este formato não possui imagens de frame salvas.' };
+        }
+
+        const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
+        const pickOpts: Electron.OpenDialogOptions = {
+          title: `Escolher pasta para baixar ${scenesWithFrames.length} frame(s)`,
+          defaultPath: app.getPath('downloads'),
+          properties: ['openDirectory', 'createDirectory'],
+        };
+        const picked = win
+          ? await dialog.showOpenDialog(win, pickOpts)
+          : await dialog.showOpenDialog(pickOpts);
+
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { ok: true, data: { saved: false, count: 0 } };
+        }
+
+        const destDir = picked.filePaths[0];
+        let count = 0;
+        for (const scene of scenesWithFrames) {
+          const src = path.resolve(scene.sampleFrameAbsolutePath!);
+          if (!isPathInsideWorkspace(rootFolder, src)) continue;
+          const ext = path.extname(src).toLowerCase() || '.png';
+          const destName = `${blueprint.slug}-cena-${String(scene.order).padStart(2, '0')}${ext}`;
+          await fs.copyFile(src, path.join(destDir, destName));
+          count += 1;
+        }
+
+        return { ok: true, data: { saved: count > 0, count, folderPath: destDir } };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
   // ---- Auto-Editor (FFmpeg) ----
   ipcMain.handle('editor:checkTools', () => checkMediaTools());
 

@@ -619,6 +619,10 @@ export interface StudioApi {
     videoPath: string,
     customName?: string
   ) => Promise<IpcResult<VideoFormatBlueprint>>;
+  saveFormatFrame: (slug: string, sceneId: string) => Promise<SaveTextResult>;
+  exportAllFormatFrames: (
+    slug: string
+  ) => Promise<IpcResult<{ saved: boolean; count: number; folderPath?: string }>>;
 
   // Auto-Editor (FFmpeg)
   checkMediaTools: () => Promise<{ ffmpeg: boolean; ffprobe: boolean; ffmpegPath: string; ffprobePath: string }>;

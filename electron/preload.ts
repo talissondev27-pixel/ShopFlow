@@ -88,6 +88,10 @@ const studioApi: StudioApi = {
   deleteFormat: (slug) => ipcRenderer.invoke('formats:delete', slug),
   extractFormatFromVideo: (videoPath, customName) =>
     ipcRenderer.invoke('formats:extract', videoPath, customName),
+  saveFormatFrame: (slug, sceneId) =>
+    ipcRenderer.invoke('formats:saveFrame', slug, sceneId),
+  exportAllFormatFrames: (slug) =>
+    ipcRenderer.invoke('formats:exportAllFrames', slug),
 
   // Auto-Editor (FFmpeg)
   checkMediaTools: () => ipcRenderer.invoke('editor:checkTools'),
